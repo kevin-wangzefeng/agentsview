@@ -1310,3 +1310,66 @@ func TestParseGeminiAppsZeroRecordsAndUnknownLabel(t *testing.T) {
 	assert.Equal(t, 2, count)
 	assert.Equal(t, 3, summary.Skipped)
 }
+
+// Synthetic fixture based on observed structure; contains no exported user data.
+func TestGeminiAppsChineseContentLayout(t *testing.T) {
+	for _, tc := range []struct{ name, zone, override, want, failure string }{
+		{"china", "CST", "Asia/Shanghai", "2026-10-26T02:03:28Z", ""},
+		{"central", "CST", "America/Chicago", "2026-10-26T15:03:28Z", ""},
+		{"numeric", "GMT+8", "", "2026-10-26T02:03:28Z", ""},
+		{"utc", "UTC", "", "2026-10-26T10:03:28Z", ""},
+		{"ambiguous", "CST", "", "", "ambiguous"},
+		{"invalid override", "CST", "Invalid/Zone", "", "timezone override"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Setenv("AGENTSVIEW_GEMINI_APPS_TIMEZONE", tc.override)
+			fixture := `<!doctype html><html lang="zh-CN"><head><title>我的活动记录</title></head><body>
+<div class="outer-cell"><div class="header-cell mdl-cell">Gemini Apps</div><div class="content-cell">Cleared previous feedback<br>2026年10月26日 10:03:28 CST</div></div>
+<div class="outer-cell"><div class="header-cell mdl-cell">Gemini Apps</div><div class="content-cell mdl-cell">Prompted&nbsp;<a href="https://example.com/">测试问题</a><br>2026年10月26日 10:03:28 ` + tc.zone + `<br><div>测试回答</div></div></div>
+<div class="outer-cell"><div class="header-cell mdl-cell">Search</div><div class="content-cell">Prompted unrelated</div></div>
+</body></html>`
+			path := filepath.Join(t.TempDir(), "我的活动.html")
+			require.NoError(t, os.WriteFile(path, []byte(fixture), 0o600))
+			provider, ok := NewProvider(AgentGeminiApps, ProviderConfig{})
+			require.True(t, ok)
+			var results []ParseResult
+			summary, err := provider.(GeminiAppsExportParser).ParseGeminiAppsExport(path, func(result ParseResult) error {
+				results = append(results, result)
+				return nil
+			})
+			if tc.failure != "" {
+				require.ErrorContains(t, err, tc.failure)
+				require.Empty(t, results)
+				return
+			}
+			require.NoError(t, err)
+			require.Len(t, results, 1)
+			assert.Equal(t, 1, summary.Skipped)
+			assert.Zero(t, summary.Errors)
+			assert.Equal(t, "测试问题\n\n测试回答", results[0].Messages[0].Content)
+			assert.Equal(t, tc.want, results[0].Session.StartedAt.UTC().Format(time.RFC3339))
+			assert.Equal(t, results[0].Session.StartedAt, results[0].Messages[0].Timestamp)
+		})
+	}
+}
+
+func TestGeminiAppsContentTimestampIsMetadata(t *testing.T) {
+	t.Setenv("AGENTSVIEW_GEMINI_APPS_TIMEZONE", "Asia/Shanghai")
+	fixture := `<!doctype html><html><head><title>我的活动记录</title></head><body>
+<div class="outer-cell"><div class="header-cell">Gemini Apps</div><div class="content-cell">Prompted&nbsp;<a>请解释 2025年1月1日 01:02:03 CST</a><br>2026年10月26日 10:03:28 CST<br><div>回答含 2024年1月1日 01:02:03 CST</div></div></div></body></html>`
+	path := filepath.Join(t.TempDir(), "我的活动.html")
+	require.NoError(t, os.WriteFile(path, []byte(fixture), 0o600))
+	provider, ok := NewProvider(AgentGeminiApps, ProviderConfig{})
+	require.True(t, ok)
+	var results []ParseResult
+	_, err := provider.(GeminiAppsExportParser).ParseGeminiAppsExport(path, func(result ParseResult) error {
+		results = append(results, result)
+		return nil
+	})
+	require.NoError(t, err)
+	require.Len(t, results, 1)
+	assert.Equal(t, "2026-10-26T02:03:28Z", results[0].Session.StartedAt.UTC().Format(time.RFC3339))
+	assert.Contains(t, results[0].Messages[0].Content, "2025年1月1日 01:02:03 CST")
+	assert.Contains(t, results[0].Messages[0].Content, "2024年1月1日 01:02:03 CST")
+	assert.NotContains(t, results[0].Messages[0].Content, "2026年10月26日")
+}

@@ -24,8 +24,9 @@ type GeminiAppsExportParser interface {
 }
 
 var (
-	geminiAppsTimestampRE     = regexp.MustCompile(`(?i)\b(?:Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec)\s+\d{1,2},\s+\d{4},\s+\d{1,2}:\d{2}:\d{2}[\x{00a0}\x{202f} ]*(?:AM|PM)[\x{00a0}\x{202f} ]+(\S+)`)
-	geminiAppsTimestampLikeRE = regexp.MustCompile(`(?i)(?:\b\d{1,2}\D+\d{4}\b|\b\d{4}\D+\d{1,2}\D+\d{1,2}\b)`)
+	geminiAppsChineseTimestampRE = regexp.MustCompile(`\d{4}年\d{1,2}月\d{1,2}日\s+\d{1,2}:\d{2}:\d{2}\s+(\S+)`)
+	geminiAppsTimestampRE        = regexp.MustCompile(`(?i)\b(?:Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec)\s+\d{1,2},\s+\d{4},\s+\d{1,2}:\d{2}:\d{2}[\x{00a0}\x{202f} ]*(?:AM|PM)[\x{00a0}\x{202f} ]+(\S+)`)
+	geminiAppsTimestampLikeRE    = regexp.MustCompile(`(?i)(?:\b\d{1,2}\D+\d{4}\b|\b\d{4}\D+\d{1,2}\D+\d{1,2}\b)`)
 )
 
 type geminiAppsFilePlan struct {
@@ -126,7 +127,7 @@ func planGeminiAppsFile(path string) (geminiAppsFilePlan, bool, error) {
 	if len(geminiCells) == 0 {
 		return plan, false, nil
 	}
-	if info.language != "" && !strings.EqualFold(strings.SplitN(info.language, "-", 2)[0], "en") {
+	if info.language != "" && !strings.EqualFold(strings.SplitN(info.language, "-", 2)[0], "en") && !strings.EqualFold(strings.SplitN(info.language, "-", 2)[0], "zh") {
 		return geminiAppsFilePlan{}, false, errors.New("unsupported Gemini Apps Takeout locale")
 	}
 	if !geminiAppsTitleAdmitted(info.title) {
@@ -194,12 +195,44 @@ func planGeminiAppsCell(cell *html.Node) (bool, ParseResult, error) {
 	if header == nil {
 		return false, ParseResult{}, nil
 	}
-	if geminiAppsActivityLabel(header) != "prompted" {
+	content := firstDescendantClass(cell, "content-cell")
+	contentLayout := strings.EqualFold(normalizeMetadata(geminiAppsText(header, false)), "Gemini Apps")
+	if contentLayout && content == nil {
+		return true, ParseResult{}, errors.New("activity record has no content cell")
+	}
+	label := geminiAppsActivityLabel(header)
+	if contentLayout {
+		text := normalizeMetadata(geminiAppsText(content, false))
+		label = ""
+		if strings.HasPrefix(text, "Prompted ") {
+			label = "prompted"
+		}
+	}
+	if label != "prompted" {
 		return true, ParseResult{}, nil
 	}
-	content := firstDescendantClass(cell, "content-cell")
 	headerText := normalizeMetadata(geminiAppsText(header, false))
+	if contentLayout {
+		// Metadata is a separate direct child. Do not mistake a date in the
+		// prompt or response for the activity timestamp.
+		headerText = ""
+		for child := content.FirstChild; child != nil; child = child.NextSibling {
+			text := normalizeMetadata(geminiAppsVisibleText(child))
+			for _, re := range []*regexp.Regexp{geminiAppsTimestampRE, geminiAppsChineseTimestampRE} {
+				if match := re.FindString(text); match != "" && match == text {
+					headerText = text
+					break
+				}
+			}
+			if headerText != "" {
+				break
+			}
+		}
+	}
 	match := geminiAppsTimestampRE.FindStringSubmatch(headerText)
+	if match == nil {
+		match = geminiAppsChineseTimestampRE.FindStringSubmatch(headerText)
+	}
 	if match == nil {
 		if geminiAppsTimestampLikeRE.MatchString(headerText) {
 			return true, ParseResult{}, geminiAppsUnsupportedError{errors.New("activity record has no supported header timestamp")}
@@ -214,6 +247,9 @@ func planGeminiAppsCell(cell *html.Node) (bool, ParseResult, error) {
 		return true, ParseResult{}, errors.New("prompted activity record has no content cell")
 	}
 	payload := geminiAppsContentText(content, match[0])
+	if contentLayout {
+		payload = strings.TrimSpace(strings.TrimPrefix(payload, "Prompted"))
+	}
 	if payload == "" {
 		return true, ParseResult{}, errors.New("prompted activity record has no prompt")
 	}
@@ -447,6 +483,11 @@ func firstDescendantClass(n *html.Node, class string) *html.Node {
 }
 
 func geminiAppsProductHeading(n *html.Node) string {
+	// Some Takeout versions place the product directly in header-cell.
+	if header := firstDescendantClass(n, "header-cell"); header != nil &&
+		strings.EqualFold(normalizeMetadata(geminiAppsText(header, false)), "Gemini Apps") {
+		return "gemini apps"
+	}
 	for child := n.FirstChild; child != nil; child = child.NextSibling {
 		if child.Type == html.ElementNode && strings.HasPrefix(strings.ToLower(child.Data), "h") {
 			text := normalizeMetadata(geminiAppsText(child, false))
@@ -468,7 +509,7 @@ func normalizeMetadata(value string) string {
 
 func geminiAppsTitleAdmitted(title string) bool {
 	value := strings.ToLower(normalizeMetadata(title))
-	return value == "my activity history" || strings.Contains(value, "gemini apps")
+	return value == "我的活动记录" || value == "my activity history" || strings.Contains(value, "gemini apps")
 }
 
 func geminiAppsHTMLPaths(root string) ([]string, error) {
@@ -511,7 +552,23 @@ func parseGeminiAppsTimestamp(value, zone string) (time.Time, error) {
 		return time.Time{}, fmt.Errorf("invalid Gemini Apps timestamp %q", value)
 	}
 	loc := time.FixedZone(zone, offset)
-	parsed, err := time.ParseInLocation("Jan 2, 2006, 3:04:05 PM", strings.TrimSpace(value[:index]), loc)
+	layout := "Jan 2, 2006, 3:04:05 PM"
+	if geminiAppsChineseTimestampRE.MatchString(value) {
+		layout = "2006年1月2日 15:04:05"
+		if zone == "CST" {
+			// Language does not establish a timezone: CST also means US Central.
+			name := os.Getenv("AGENTSVIEW_GEMINI_APPS_TIMEZONE")
+			if name == "" {
+				return time.Time{}, errors.New("ambiguous Gemini Apps CST timestamp: set AGENTSVIEW_GEMINI_APPS_TIMEZONE to an IANA timezone (for example Asia/Shanghai)")
+			}
+			var err error
+			loc, err = time.LoadLocation(name)
+			if err != nil {
+				return time.Time{}, fmt.Errorf("Gemini Apps timezone override: %w", err)
+			}
+		}
+	}
+	parsed, err := time.ParseInLocation(layout, strings.TrimSpace(value[:index]), loc)
 	if err != nil {
 		return time.Time{}, fmt.Errorf("parsing Gemini Apps timestamp: %w", err)
 	}

@@ -39,12 +39,21 @@ AgentsView imports `Prompted` activity records and reports Canvas, feedback,
 and unknown activity kinds as skipped. Each prompt becomes a one-turn session,
 with its timestamp resolved using the explicit exported timezone rather than
 your host timezone. If a mixed Takeout archive contains activity from other
-products, AgentsView ignores those explicitly identified cells. The current
-parser supports the observed English rendering for Gemini Apps cells, including
-the named timezones it currently recognizes and complete `GMT±H`, `GMT±HH`,
-`GMT±H:MM`, and `GMT±HH:MM` zones where omitted minutes mean zero. Declared
-non-English or otherwise unsupported localized Gemini candidates and malformed
-zone tokens are reported as unsupported before any sessions are emitted.
+products, AgentsView ignores those explicitly identified cells. The parser
+supports the observed English and Simplified Chinese renderings, recognized
+named timezones, and complete `GMT±H`, `GMT±HH`, `GMT±H:MM`, and `GMT±HH:MM`
+zones. Omitted minutes mean zero. Unsupported locales and malformed zone
+tokens are reported before any sessions are emitted.
+
+For Chinese-date exports, `CST` is ambiguous. Set the export's actual IANA
+timezone explicitly; for China Standard Time use:
+
+```sh
+AGENTSVIEW_GEMINI_APPS_TIMEZONE=Asia/Shanghai agentsview import --type gemini-apps 我的活动.html
+```
+
+This setting resolves Chinese-date `CST` records only. It does not change
+existing English-date CST interpretation (US Central) or numeric offsets.
 
 ## Import from the web UI
 
@@ -477,8 +486,8 @@ agentsview source import --type gemini-apps ~/Downloads/takeout.zip
 | `--replace` | Session ID whose archived messages the import may replace when the normal import refuses them; repeat for more sessions (`claude-ai` and `chatgpt` only). See [Replacing archived history](#replacing-archived-history). |
 
 The input path can be a `.zip` file, a `conversations.json` file (Claude.ai
-only), a Gemini Apps `MyActivity.html` file, or a directory containing the
-extracted export.
+only), a Gemini Apps HTML file (such as `MyActivity.html` or `我的活动.html`),
+or a directory containing the extracted export.
 
 ## What gets imported
 
