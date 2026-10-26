@@ -37,11 +37,21 @@ activity kinds are reported as skipped. Each prompt becomes a one-turn session;
 the importer resolves the timestamp's explicit exported zone instead of using
 the host timezone. Mixed Takeout archives may contain other product activity;
 those explicitly identified cells are ignored. The current parser supports the
-observed English rendering for Gemini Apps cells, including the named zones it
-currently recognizes and complete `GMT±H`, `GMT±HH`, `GMT±H:MM`, and
-`GMT±HH:MM` zones; omitted minutes mean zero. Declared non-English or otherwise
+observed English and Simplified Chinese rendering for Gemini Apps cells,
+including the named zones it currently recognizes and complete `GMT±H`, `GMT±HH`, `GMT±H:MM`, and
+`GMT±HH:MM` zones; omitted minutes mean zero. Other declared locales or otherwise
 unsupported localized Gemini candidates and malformed zone tokens are reported
 as unsupported before any sessions are emitted.
+
+For Chinese-date exports, `CST` is ambiguous. Set the export's actual IANA
+timezone explicitly; for China Standard Time use:
+
+```sh
+AGENTSVIEW_GEMINI_APPS_TIMEZONE=Asia/Shanghai agentsview import --type gemini-apps 我的活动.html
+```
+
+This setting resolves Chinese-date `CST` records only. It does not change
+existing English-date CST interpretation (US Central) or numeric offsets.
 
 ## Importing via the UI
 
@@ -226,7 +236,7 @@ agentsview source import --type gemini-apps ~/Downloads/takeout.zip
 | `--replace` | Session ID whose archived messages the import may replace when the normal import refuses them; repeat for more sessions (`claude-ai` and `chatgpt` only). See [Replacing archived history](#replacing-archived-history). |
 
 The path can be a `.zip` file, a `conversations.json` file
-(Claude.ai only), a Gemini Apps `MyActivity.html` file, or a
+(Claude.ai only), a Gemini Apps HTML file (such as `我的活动.html` or `MyActivity.html`), or a
 directory containing the extracted export.
 
 ## What Gets Imported

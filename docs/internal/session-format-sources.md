@@ -1900,8 +1900,8 @@ fixtures retain this field; missing identities remain source-local.
   HTML presentation does not infer speaker roles or generate Markdown. Canvas,
   feedback, and unknown record kinds are counted as skipped. Explicitly
   identified cells from other Takeout products are ignored. The current parser
-  supports the observed English rendering for Gemini Apps cells and reports
-  declared non-English or otherwise unsupported localized Gemini candidates
+  supports the observed English and Simplified Chinese rendering for Gemini Apps
+  cells and reports other declared locales or otherwise unsupported localized Gemini candidates
   before emitting sessions. Inline code remains inline text, while
   preformatted text preserves authored spaces, tabs, newlines, and backticks
   as data. Session IDs use the canonical UTC timestamp plus a zero-based
@@ -1914,7 +1914,15 @@ fixtures retain this field; missing identities remain source-local.
   searched 2026-08-01. Google does not publish a versioned Gemini Apps
   activity HTML schema, so markup, labels, timestamp zones, and future record
   kinds remain observed compatibility evidence from sanitized exports. No
-  translated label or timestamp vocabulary is claimed. Timestamp compatibility
+  additional translated activity label vocabulary is claimed. The Chinese layout
+  was checked against user-reported structural observations on 2026-10-26 and
+  synthetic fixtures, not a complete raw export. It supports `我的活动记录`,
+  direct `header-cell` product text, `Prompted` in `content-cell`, and
+  `YYYY年M月D日 HH:MM:SS ZONE` dates. Chinese-date `CST` is ambiguous and
+  requires `AGENTSVIEW_GEMINI_APPS_TIMEZONE=Asia/Shanghai` (or the actual
+  IANA timezone of the export); language alone never selects UTC+8. Existing
+  English-date CST behavior remains US Central for compatibility. Timestamp
+  compatibility
   includes the existing named zones and complete `GMT±H`, `GMT±HH`,
   `GMT±H:MM`, and `GMT±HH:MM` forms, with omitted minutes treated as zero;
   unsupported localized formats and malformed zone tokens return an explicit
