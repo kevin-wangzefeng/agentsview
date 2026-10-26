@@ -35,19 +35,25 @@ chats use the separate opt-in
 2. Under **My Activity**, select **Gemini Apps**.
 3. Create an export and download the `.zip` file.
 
-Import the `.zip`, the extracted folder, or
-`Takeout/My Activity/Gemini Apps/MyActivity.html` itself. Each `Prompted`
-activity record becomes a session with your prompt and Gemini's response.
-Other activity, such as feedback, is reported as skipped. Mixed Takeout
-archives may contain other products' activity; AgentsView ignores it.
+AgentsView imports `Prompted` activity records and reports Canvas, feedback,
+and unknown activity kinds as skipped. Each prompt becomes a one-turn session,
+with its timestamp resolved using the explicit exported timezone rather than
+your host timezone. If a mixed Takeout archive contains activity from other
+products, AgentsView ignores those explicitly identified cells. The parser
+supports the observed English and Simplified Chinese renderings, recognized
+named timezones, and complete `GMT±H`, `GMT±HH`, `GMT±H:MM`, and `GMT±HH:MM`
+zones. Omitted minutes mean zero. Unsupported locales and malformed zone
+tokens are reported before any sessions are emitted.
 
-The parser reads the English rendering of the export. Takeout labels each
-timestamp with a time zone abbreviation, such as `PST` or `IST`. AgentsView
-uses your computer's time zone to resolve an abbreviation it shares, and also
-knows the US zones, `UTC`, `GMT`, and `GMT+5:30`-style offsets. If the import
-reports an unsupported zone, rerun it with `TZ` set to your Google account's
-time zone, for example `TZ=Asia/Kolkata agentsview source import ...`.
-Non-English exports are reported as unsupported before anything is imported.
+For Chinese-date exports, `CST` is ambiguous. Set the export's actual IANA
+timezone explicitly; for China Standard Time use:
+
+```sh
+AGENTSVIEW_GEMINI_APPS_TIMEZONE=Asia/Shanghai agentsview import --type gemini-apps 我的活动.html
+```
+
+This setting resolves Chinese-date `CST` records only. It does not change
+existing English-date CST interpretation (US Central) or numeric offsets.
 
 ## Import from the web UI
 
@@ -515,8 +521,8 @@ agentsview source import --type gemini-apps ~/Downloads/takeout.zip
 | `--replace` | Session ID whose archived messages the import may replace when the normal import refuses them; repeat for more sessions (`claude-ai` and `chatgpt` only). See [Replacing archived history](#replacing-archived-history). |
 
 The input path can be a `.zip` file, a `conversations.json` file (Claude.ai
-only), a Gemini Apps `MyActivity.html` file, or a directory containing the
-extracted export.
+only), a Gemini Apps HTML file (such as `MyActivity.html` or `我的活动.html`),
+or a directory containing the extracted export.
 
 ## What gets imported
 
