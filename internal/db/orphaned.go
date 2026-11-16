@@ -476,6 +476,7 @@ func (d *DB) CopySyncStateFrom(ctx context.Context, sourcePath string) error {
 			INSERT OR REPLACE INTO main.pg_sync_state (key, value)
 			SELECT key, value FROM old_db.pg_sync_state
 			WHERE key = 'pg_push_marker_id'
+               OR key = 'local_machine_alias'
 			   OR key = 'pg_full_push_run_v1'
 			   OR key LIKE 'pg\_full\_push\_run\_v1:%' ESCAPE '\'
 			   OR key = 'pg_push_state_saved_v1'

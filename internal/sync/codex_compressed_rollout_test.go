@@ -415,14 +415,15 @@ func TestCodexDuplicatePreferenceAcrossRoots(t *testing.T) {
 
 func TestCodexCompressedParseAdmissionAndStaging(t *testing.T) {
 	for _, tc := range []struct {
-		name        string
-		outputSize  int
-		knownSize   bool
-		staged      bool
-		s3          bool
-		truncated   bool
-		cancelFetch bool
-		idPrefix    string
+		name           string
+		outputSize     int
+		knownSize      bool
+		staged         bool
+		s3             bool
+		truncated      bool
+		cancelFetch    bool
+		idPrefix       string
+		localNamespace bool
 	}{
 		{name: "small known size", outputSize: 32, knownSize: true},
 		{name: "large known size", outputSize: 512 << 10, knownSize: true, staged: true},
@@ -431,6 +432,7 @@ func TestCodexCompressedParseAdmissionAndStaging(t *testing.T) {
 		{name: "S3 large known size", outputSize: 512 << 10, knownSize: true, staged: true, s3: true},
 		{name: "S3 unknown size", outputSize: 32, staged: true, s3: true},
 		{name: "S3 prefixed unknown size", outputSize: 32, staged: true, s3: true, idPrefix: "mirror~"},
+		{name: "S3 source with namespaced local collector", outputSize: 32, staged: true, s3: true, idPrefix: "mirror~", localNamespace: true},
 		{name: "S3 truncated frame", outputSize: 512 << 10, knownSize: true, s3: true, truncated: true},
 		{name: "S3 canceled download", outputSize: 32, s3: true, cancelFetch: true},
 	} {
@@ -471,6 +473,9 @@ func TestCodexCompressedParseAdmissionAndStaging(t *testing.T) {
 			path := filepath.Join(root, codexCompressedName)
 			require.NoError(t, os.WriteFile(path, compressed, 0o600))
 			database := openTestDB(t)
+			if tc.localNamespace {
+				require.NoError(t, database.ConfigureLocalMachineAlias(t.Context(), "mirror"))
+			}
 			stagingDir := t.TempDir()
 			engine := newCompressedRolloutEngine(t, database, root, EngineConfig{
 				StagedCodexParseMinBytes: 32 << 10,
@@ -517,8 +522,12 @@ func TestCodexCompressedParseAdmissionAndStaging(t *testing.T) {
 					return parser.S3Object{}, missingS3ObjectError()
 				}
 			}
-			sessionID = tc.idPrefix + sessionID
-			subagentID = tc.idPrefix + subagentID
+			expectedPrefix := tc.idPrefix
+			if tc.localNamespace && tc.s3 {
+				expectedPrefix = ""
+			}
+			sessionID = expectedPrefix + sessionID
+			subagentID = expectedPrefix + subagentID
 			result := engine.processFile(ctx, file)
 			defer func() { result.releaseStaged(); result.retentionLease.Release() }()
 			if tc.truncated || tc.cancelFetch {
