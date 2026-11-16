@@ -20,7 +20,14 @@ func EnsureOrigin(ctx context.Context, database *db.DB) (string, error) {
 	if origin != "" {
 		return origin, nil
 	}
-	origin, err = newOriginID()
+	alias, err := database.LocalMachineAlias(ctx)
+	if err != nil {
+		return "", err
+	}
+	origin = alias
+	if origin == "" {
+		origin, err = newOriginID()
+	}
 	if err != nil {
 		return "", err
 	}
@@ -43,6 +50,13 @@ func EnsureOrigin(ctx context.Context, database *db.DB) (string, error) {
 // writes when the stored value differs. The config origin always wins, so a
 // previously stored value is overwritten to converge on a single origin.
 func AdoptOrigin(ctx context.Context, database *db.DB, origin string) error {
+	alias, err := database.LocalMachineAlias(ctx)
+	if err != nil {
+		return err
+	}
+	if alias != "" && alias != origin {
+		return fmt.Errorf("artifact origin must equal local_machine_alias")
+	}
 	if err := validateOriginID(origin); err != nil {
 		return fmt.Errorf("adopting artifact origin: %w", err)
 	}

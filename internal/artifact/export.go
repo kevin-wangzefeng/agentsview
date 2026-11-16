@@ -531,6 +531,13 @@ func exportLoadedSessionToStore(
 	limits artifactLimits,
 	allowQualifiedID bool,
 ) (string, bool, error) {
+	if !allowQualifiedID {
+		var err error
+		sess, messages, err = nativeArtifactSession(origin, sess, messages)
+		if err != nil {
+			return "", false, err
+		}
+	}
 	if sess.ID == "" || (!allowQualifiedID && strings.Contains(sess.ID, "~")) {
 		return "", false, rejectArtifactExportf(
 			"native session ID %q is invalid: must be non-empty and exclude '~'",
@@ -859,7 +866,7 @@ func spoolArtifactPublicationMap(
 		if publication.Origin != origin {
 			return fmt.Errorf("artifact publication origin mismatch: got %q", publication.Origin)
 		}
-		gid, err := json.Marshal(origin + "~" + publication.SessionID)
+		gid, err := json.Marshal(artifactGlobalSessionID(origin, publication.SessionID))
 		if err != nil {
 			return err
 		}
