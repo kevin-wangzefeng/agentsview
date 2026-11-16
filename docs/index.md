@@ -43,6 +43,9 @@ release includes.
 | Configure discovery, paths, and settings          | [Configuration](/docs/configuration/)                                                                                                                                                                      |
 | Look up a command or flag                         | [CLI Reference](/docs/commands/)                                                                                                                                                                           |
 
+Use [Stable session aliases](/docs/local-machine-alias/) to keep source IDs and
+links consistent across machines.
+
 ## How the archive fits together
 
 **The daemon imports your sessions.** This background server owns the writable
