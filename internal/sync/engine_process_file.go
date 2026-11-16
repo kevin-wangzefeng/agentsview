@@ -1851,7 +1851,7 @@ func (e *Engine) dropShrinkingTruncatedCursorIDEResults(
 			kept = append(kept, r)
 			continue
 		}
-		id := applyIDPrefixToID(e.idPrefix, r.Session.ID)
+		id := e.prefixedSessionID(r.Session.ID)
 		archived, err := reader.ListMessageSourceUUIDs(ctx, id)
 		if err != nil {
 			// The archive cannot be verified; refusing the overwrite is the

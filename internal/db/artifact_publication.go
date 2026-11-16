@@ -674,6 +674,15 @@ func (db *DB) ArtifactPublicationPage(
 			"artifact publication page limit must be between 1 and 512",
 		)
 	}
+	alias, err := db.LocalMachineAlias(ctx)
+	if err != nil {
+		return nil, 0, false, err
+	}
+	prefix := ""
+	if alias != "" && alias == origin {
+		prefix = alias + "~"
+		afterSessionID = prefix + afterSessionID
+	}
 	db.connMu.RLock()
 	reader := db.reader.Load()
 	if reader == nil {
@@ -717,6 +726,7 @@ func (db *DB) ArtifactPublicationPage(
 				err,
 			)
 		}
+		publication.SessionID = strings.TrimPrefix(publication.SessionID, prefix)
 		publications = append(publications, publication)
 	}
 	if err := rows.Err(); err != nil {

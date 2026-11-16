@@ -354,6 +354,7 @@ type RecallContextMeta struct {
 // this type so CLI JSON output is transport-neutral.
 type SessionDetail struct {
 	db.Session
+	LocalSource      *bool          `json:"local_source,omitempty"`
 	HealthScoreBasis []string       `json:"health_score_basis,omitempty"`
 	HealthPenalties  map[string]int `json:"health_penalties,omitempty"`
 	// DecodeConfidence is a derive-on-read Antigravity marker: it has no
@@ -386,6 +387,7 @@ func (d SessionDetail) MarshalJSON() ([]byte, error) {
 		QualitySignals   *db.QualitySignals      `json:"quality_signals,omitempty"`
 		HealthScoreBasis []string                `json:"health_score_basis,omitempty"`
 		HealthPenalties  map[string]int          `json:"health_penalties,omitempty"`
+		LocalSource      *bool                   `json:"local_source,omitempty"`
 		DecodeConfidence string                  `json:"decode_confidence,omitempty"`
 		PlanUsage        *db.PlanUsageView       `json:"plan_usage,omitempty"`
 		CaptureCoverage  *db.CaptureCoverageView `json:"capture_coverage,omitempty"`
@@ -394,6 +396,7 @@ func (d SessionDetail) MarshalJSON() ([]byte, error) {
 		QualitySignals:   d.StoredQualitySignals(),
 		HealthScoreBasis: d.HealthScoreBasis,
 		HealthPenalties:  d.HealthPenalties,
+		LocalSource:      d.LocalSource,
 		DecodeConfidence: d.DecodeConfidence,
 		PlanUsage:        d.PlanUsage,
 		CaptureCoverage:  d.CaptureCoverage,
@@ -410,6 +413,7 @@ func (d *SessionDetail) UnmarshalJSON(data []byte) error {
 		QualitySignals   *db.QualitySignals      `json:"quality_signals"`
 		HealthScoreBasis []string                `json:"health_score_basis"`
 		HealthPenalties  map[string]int          `json:"health_penalties"`
+		LocalSource      *bool                   `json:"local_source,omitempty"`
 		DecodeConfidence string                  `json:"decode_confidence"`
 		PlanUsage        *db.PlanUsageView       `json:"plan_usage"`
 		CaptureCoverage  *db.CaptureCoverageView `json:"capture_coverage"`
@@ -421,6 +425,7 @@ func (d *SessionDetail) UnmarshalJSON(data []byte) error {
 	d.ApplyQualitySignals(v.QualitySignals)
 	d.HealthScoreBasis = v.HealthScoreBasis
 	d.HealthPenalties = v.HealthPenalties
+	d.LocalSource = v.LocalSource
 	d.DecodeConfidence = v.DecodeConfidence
 	d.PlanUsage = v.PlanUsage
 	d.CaptureCoverage = v.CaptureCoverage

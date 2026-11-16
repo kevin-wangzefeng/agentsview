@@ -1190,6 +1190,8 @@ type Config struct {
 	// CursorAdminAPIKeyFile names a private file holding the Cursor admin API
 	// key, read by ResolveCursorAdminAPIKey.
 	CursorAdminAPIKeyFile string `json:"-" toml:"cursor_admin_api_key_file"`
+	// LocalMachineAlias is the stable, configured session ID namespace.
+	LocalMachineAlias string `json:"-" toml:"local_machine_alias"`
 
 	// AgentDirs maps each AgentType to its configured
 	// directories. Single-dir agents store a one-element
@@ -2016,6 +2018,7 @@ func (c *Config) applyConfigTOML(data string) error {
 	}
 	var file struct {
 		LocalMachineName               *string                `toml:"local_machine_name"`
+		LocalMachineAlias              *string                `toml:"local_machine_alias"`
 		GithubToken                    string                 `toml:"github_token"`
 		CursorSecret                   string                 `toml:"cursor_secret"`
 		CursorAdminAPIKey              string                 `toml:"cursor_admin_api_key"`
@@ -2109,6 +2112,12 @@ func (c *Config) applyConfigTOML(data string) error {
 	}
 	if file.CursorSecret != "" {
 		c.CursorSecret = file.CursorSecret
+	}
+	if file.LocalMachineAlias != nil {
+		if err := ValidateLocalMachineAlias(*file.LocalMachineAlias); err != nil {
+			return err
+		}
+		c.LocalMachineAlias = *file.LocalMachineAlias
 	}
 	if file.LocalMachineName != nil {
 		name := strings.TrimSpace(*file.LocalMachineName)

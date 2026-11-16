@@ -136,13 +136,13 @@ func (e *Engine) providerSourceMissingSessionOwnershipsForCompleteResultWithPres
 ) ([]sourceMissingMember, error) {
 	emitted := make(map[string]struct{}, len(results))
 	for _, result := range results {
-		id := applyIDPrefixToID(e.idPrefix, result.Session.ID)
+		id := e.prefixedSessionID(result.Session.ID)
 		if id != "" {
 			emitted[id] = struct{}{}
 		}
 	}
 	for _, id := range preservedSessionIDs {
-		if id := applyIDPrefixToID(e.idPrefix, id); id != "" {
+		if id := e.prefixedSessionID(id); id != "" {
 			emitted[id] = struct{}{}
 		}
 	}
@@ -197,7 +197,7 @@ func (e *Engine) completeMultiSessionSourceMissingMembers(
 	paths := make(map[string]struct{}, 1)
 	emittedIDs := make([]string, 0, len(results))
 	for _, result := range results {
-		if id := applyIDPrefixToID(e.idPrefix, result.Session.ID); id != "" {
+		if id := e.prefixedSessionID(result.Session.ID); id != "" {
 			present[id] = struct{}{}
 			emittedIDs = append(emittedIDs, id)
 		}
@@ -279,7 +279,7 @@ func (e *Engine) codebuffSourceMissingMembers(
 ) ([]sourceMissingMember, error) {
 	emitted := make(map[string]struct{}, len(results))
 	for _, result := range results {
-		if id := applyIDPrefixToID(e.idPrefix, result.Session.ID); id != "" {
+		if id := e.prefixedSessionID(result.Session.ID); id != "" {
 			emitted[id] = struct{}{}
 		}
 	}
@@ -315,10 +315,10 @@ func (e *Engine) codebuffCounterpartID(storedID string) (string, bool) {
 	codebuffPrefix := string(parser.AgentCodebuff) + ":"
 	freebuffPrefix := string(parser.AgentFreebuff) + ":"
 	if rest, ok := strings.CutPrefix(id, codebuffPrefix); ok {
-		return applyIDPrefixToID(e.idPrefix, freebuffPrefix+rest), true
+		return e.prefixedSessionID(freebuffPrefix + rest), true
 	}
 	if rest, ok := strings.CutPrefix(id, freebuffPrefix); ok {
-		return applyIDPrefixToID(e.idPrefix, codebuffPrefix+rest), true
+		return e.prefixedSessionID(codebuffPrefix + rest), true
 	}
 	return "", false
 }
@@ -378,7 +378,7 @@ func (e *Engine) applyCodebuffClassificationPolicies(
 	}
 	kept := res.results[:0]
 	for _, result := range res.results {
-		currentID := applyIDPrefixToID(e.idPrefix, result.Session.ID)
+		currentID := e.prefixedSessionID(result.Session.ID)
 		counterpart, ok := e.codebuffCounterpartID(currentID)
 		if !ok {
 			kept = append(kept, result)
@@ -422,7 +422,7 @@ func (e *Engine) claudeSourceMissingSessionOwnershipsForCompleteResult(
 	present := make(map[string]struct{}, len(results))
 	paths := make(map[string]struct{}, 1)
 	for _, result := range results {
-		if id := applyIDPrefixToID(e.idPrefix, result.Session.ID); id != "" {
+		if id := e.prefixedSessionID(result.Session.ID); id != "" {
 			present[id] = struct{}{}
 		}
 		path := result.Session.File.Path

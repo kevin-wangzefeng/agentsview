@@ -449,6 +449,7 @@ func ensureFreshData(
 			IncludeCwdPrefixes: appCfg.SyncIncludeCwdPrefixes,
 			ScanProtectedPaths: appCfg.ScanProtectedPaths,
 			Machine:            appCfg.InstallationID,
+			IDPrefix:           appCfg.LocalSessionIDPrefix(),
 			ArchiveContent:     appCfg.ArchiveContent,
 		})
 		defer engine.Close()
@@ -488,6 +489,7 @@ func ensureFreshData(
 		IncludeCwdPrefixes: appCfg.SyncIncludeCwdPrefixes,
 		ScanProtectedPaths: appCfg.ScanProtectedPaths,
 		Machine:            appCfg.InstallationID,
+		IDPrefix:           appCfg.LocalSessionIDPrefix(),
 		ArchiveContent:     appCfg.ArchiveContent,
 	})
 	defer engine.Close()

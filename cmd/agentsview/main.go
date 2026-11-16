@@ -401,6 +401,7 @@ func runServe(ctx context.Context, cfg config.Config, opts serveOptions, restart
 			IncludeCwdPrefixes:      cfg.SyncIncludeCwdPrefixes,
 			ScanProtectedPaths:      cfg.ScanProtectedPaths,
 			Machine:                 cfg.InstallationID,
+			IDPrefix:                cfg.LocalSessionIDPrefix(),
 			BlockedResultCategories: cfg.ResultContentBlockedCategories,
 			ArchiveContent:          cfg.ArchiveContent,
 			FrictionEnabled:         cfg.Friction.Enabled,
@@ -557,6 +558,7 @@ func runServe(ctx context.Context, cfg config.Config, opts serveOptions, restart
 		if identityBackfillEngine == nil {
 			identityBackfillEngine = sync.NewEngine(ctx, database, sync.EngineConfig{
 				Machine:            cfg.InstallationID,
+				IDPrefix:           cfg.LocalSessionIDPrefix(),
 				ScanProtectedPaths: cfg.ScanProtectedPaths,
 				ArchiveContent:     cfg.ArchiveContent,
 			})
@@ -1850,6 +1852,10 @@ func openDBWithProgress(ctx context.Context, cfg config.Config, progress db.Open
 			database.Close()
 			return nil, fmt.Errorf("recording installation display name: %w", err)
 		}
+	}
+	if err := database.ConfigureLocalMachineAlias(ctx, cfg.LocalMachineAlias); err != nil {
+		database.Close()
+		return nil, err
 	}
 	applyCustomPricing(database, cfg)
 	return database, nil
