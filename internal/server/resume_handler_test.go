@@ -1929,3 +1929,14 @@ func TestResumeTerminalSurvivesRequestCancellation(t *testing.T) {
 		return err == nil
 	}, time.Second, 5*time.Millisecond)
 }
+
+func TestNamespacedLocalSessionResume(t *testing.T) {
+	te := setup(t)
+	ctx := t.Context()
+	require.NoError(t, te.db.ConfigureLocalMachineAlias(ctx, "laptop-a"))
+	te.seedSession(t, "laptop-a~claude:abc-123", "local-project", 1, func(s *db.Session) { s.Agent = "claude"; s.Machine = "local"; s.Cwd = t.TempDir() })
+	w := te.post(t, "/api/v1/sessions/laptop-a~claude:abc-123/resume", `{"command_only":true}`)
+	require.Equal(t, http.StatusOK, w.Code, w.Body.String())
+	assert.Contains(t, w.Body.String(), "claude --resume abc-123")
+	assert.NotContains(t, w.Body.String(), "laptop-a~")
+}

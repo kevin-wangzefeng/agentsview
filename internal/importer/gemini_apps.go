@@ -42,6 +42,9 @@ func ImportGeminiApps(
 				return err
 			}
 
+			if err := namespaceLocalImport(ctx, store, &result); err != nil {
+				return err
+			}
 			result.Session.Machine = resolvedImportMachine(
 				result.Session.Machine, machine,
 			)

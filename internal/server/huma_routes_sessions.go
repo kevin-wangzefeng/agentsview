@@ -1516,7 +1516,14 @@ func (s *Server) humaResumeSession(
 	}
 	req := in.Body
 	host, rawID := parser.StripHostPrefix(in.ID)
-	if host != "" && (!req.CommandOnly || req.FromOrdinal != nil) {
+	localSession := !strings.Contains(in.ID, "~")
+	if local, ok := s.db.(*db.DB); ok {
+		localSession = local.IsLocalSession(ctx, *session)
+	}
+	if localSession {
+		host = ""
+	}
+	if !localSession && (!req.CommandOnly || req.FromOrdinal != nil) {
 		return nil, apiError(http.StatusBadRequest, "cannot resume remote session")
 	}
 	tmpl, ok := resumeAgents[session.Agent]

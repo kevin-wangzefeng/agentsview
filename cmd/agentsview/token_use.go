@@ -59,6 +59,13 @@ func resolveRawSessionID(
 		return input, true
 	}
 
+	alias, aliasErr := database.LocalMachineAlias(ctx)
+	qualify := func(id string) string {
+		if aliasErr == nil && alias != "" {
+			return alias + "~" + id
+		}
+		return id
+	}
 	matches, err := database.FindSessionIDsByRawSuffix(
 		ctx, input, tokenUseResolveMatchLimit,
 	)
@@ -101,7 +108,7 @@ func resolveRawSessionID(
 		bareID := strings.TrimPrefix(input, def.IDPrefix)
 		for _, dir := range agentDirs[def.Type] {
 			if findAgentSourceFile(ctx, def, dir, bareID) != "" {
-				return input, true
+				return qualify(input), true
 			}
 		}
 	}
@@ -117,7 +124,7 @@ func resolveRawSessionID(
 		}
 		for _, dir := range agentDirs[def.Type] {
 			if findAgentSourceFile(ctx, def, dir, input) != "" {
-				return def.IDPrefix + input, true
+				return qualify(def.IDPrefix + input), true
 			}
 		}
 	}

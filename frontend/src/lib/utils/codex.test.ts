@@ -2,6 +2,12 @@ import { describe, expect, it } from "vite-plus/test";
 import { codexDesktopLink } from "./codex.js";
 
 describe("codexDesktopLink", () => {
+  it("opens a namespaced local session only when ownership is confirmed", () => {
+    expect(codexDesktopLink("codex", "laptop-a~codex:thread-123", true)).toBe(
+      "codex://threads/thread-123",
+    );
+    expect(codexDesktopLink("codex", "laptop-a~codex:thread-123", false)).toBeNull();
+  });
   it("removes the storage prefix from local Codex sessions", () => {
     expect(codexDesktopLink("codex", "codex:thread-123")).toBe("codex://threads/thread-123");
   });

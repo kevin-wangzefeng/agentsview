@@ -340,6 +340,7 @@ func (b localArchiveQueryBackend) SessionUsage(
 			IncludeCwdPrefixes:      b.cfg.SyncIncludeCwdPrefixes,
 			ScanProtectedPaths:      b.cfg.ScanProtectedPaths,
 			Machine:                 b.cfg.InstallationID,
+			IDPrefix:                b.cfg.LocalSessionIDPrefix(),
 			BlockedResultCategories: b.cfg.ResultContentBlockedCategories,
 			ArchiveContent:          b.cfg.ArchiveContent,
 		})

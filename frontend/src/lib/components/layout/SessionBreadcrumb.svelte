@@ -860,7 +860,7 @@
 
   // Remote sessions have host-prefixed IDs (host~rawID).
   const isLocal = $derived(
-    !session?.id.includes("~"),
+    session?.local_source ?? !session?.id.includes("~"),
   );
 
   const canLaunch = $derived(
@@ -870,7 +870,7 @@
   );
 
   const codexLink = $derived(
-    session ? codexDesktopLink(session.agent, session.id) : null,
+    session ? codexDesktopLink(session.agent, session.id, isLocal) : null,
   );
 
   const claudeLink = $derived(

@@ -158,6 +158,9 @@ func ImportClaudeAIWithOptions(
 			return ctx.Err()
 		}
 
+		if err := namespaceLocalImport(ctx, store, &result); err != nil {
+			return err
+		}
 		result.Session.Machine = resolvedImportMachine(
 			result.Session.Machine, machine,
 		)
@@ -379,6 +382,9 @@ func ImportChatGPTWithOptions(
 				return ctx.Err()
 			}
 
+			if err := namespaceLocalImport(ctx, store, &result); err != nil {
+				return err
+			}
 			result.Session.Machine = resolvedImportMachine(
 				result.Session.Machine, machine,
 			)
