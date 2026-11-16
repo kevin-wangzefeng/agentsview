@@ -49,6 +49,7 @@ nav = [
     {"PostgreSQL Sync" = "pg-sync.md"},
     {"ClickHouse Sync" = "clickhouse-sync.md"},
     {"Hosted Raw Sync" = "hosted-raw-sync.md"},
+    {"Stable session aliases" = "local-machine-alias.md"},
     {"Filesystem Session Sync" = "filesystem-sync.md"},
     {"Artifact Folder Sync" = "artifact-sync.md"},
   ]},

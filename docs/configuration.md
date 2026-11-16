@@ -3080,3 +3080,13 @@ After verifying raw uploads and hosted server reads, set `hosted = true` in
 environment variable overrides the setting. See
 [Hosted raw sync](hosted-raw-sync.md) for the read-only behavior, blocked
 commands, and recovery steps.
+
+## Stable local session alias
+
+Set `local_machine_alias = "laptop-a"` at the top level of `config.toml` to
+qualify locally imported session IDs with one stable source alias. Collectors
+must use the same value for that source's `remote_hosts.host`. Its SSH
+destination and display label can change independently. Existing unqualified
+sessions require an explicit migration before enabling the setting. See
+[Stable session aliases](/docs/local-machine-alias/) for the migration and
+citation update tools. This opt-in feature is newer than v0.47.0.

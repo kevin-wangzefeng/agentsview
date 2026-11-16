@@ -15,6 +15,7 @@ SITE = ROOT / "site"
 SITE_ORIGIN = "https://agentsview.io"
 
 DOCS_PAGES = [
+    "local-machine-alias",
     "quickstart",
     "changelog",
     "contributing",

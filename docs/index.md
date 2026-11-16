@@ -77,6 +77,9 @@ release includes.
 - **[Changelog](/docs/changelog/)** — Release history, new features, and upgrade notes.
 - **[Contributing](/docs/contributing/)** — Engineering standards, validation commands, and pull-request workflow for human contributors.
 
+Use [Stable session aliases](/docs/local-machine-alias/) to keep source IDs and
+links consistent across machines.
+
 ## How the archive fits together
 
 **The daemon imports your sessions.** This background server owns the writable
