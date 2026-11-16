@@ -11,7 +11,7 @@ import (
 func (e *Engine) isLocalSessionID(ctx context.Context, id string) bool {
 	host, _ := parser.StripHostPrefix(id)
 	if host == "" {
-		return e.idPrefix == ""
+		return !e.localNamespace
 	}
 	if e.idPrefix != host+"~" {
 		return false
