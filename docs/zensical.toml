@@ -16,6 +16,7 @@ nav = [
   {"Changelog" = "changelog.md"},
   {"Contributing" = "contributing.md"},
   {"Configuration" = "configuration.md"},
+  {"Stable session aliases" = "local-machine-alias.md"},
   {"Usage Guide" = "usage.md"},
   {"Activity" = "activity.md"},
   {"Data" = "data.md"},

@@ -2872,3 +2872,13 @@ and enabling it again extracts images from scratch. The endpoint must be an
 results; otherwise it stays off and logs a warning. See
 [search text in images](commands.md#search-text-in-images) for supported images
 and search modes.
+
+## Stable local session alias
+
+Set `local_machine_alias = "laptop-a"` at the top level of `config.toml` to
+qualify locally imported session IDs with one stable source alias. Collectors
+must use the same value for that source's `remote_hosts.host`. Its SSH
+destination and display label can change independently. Existing unqualified
+sessions require an explicit migration before enabling the setting. See
+[Stable session aliases](/docs/local-machine-alias/) for the migration and
+citation update tools. This opt-in feature is newer than v0.47.0.
