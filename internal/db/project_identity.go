@@ -390,6 +390,20 @@ func (db *DB) CopyArchiveIdentityFrom(ctx context.Context, sourcePath string) er
 			return fmt.Errorf("copying archive identity %s: %w", key, err)
 		}
 	}
+	// Namespaced parsing and source lookup must retain their owner while the
+	// replacement archive is being built, before durable sync state is copied.
+	var namespaceStateExists bool
+	if err := tx.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM identity_source.sqlite_master WHERE type='table' AND name='pg_sync_state')`).Scan(&namespaceStateExists); err != nil {
+		return fmt.Errorf("reading source namespace state: %w", err)
+	}
+	if namespaceStateExists {
+		if _, err := tx.ExecContext(ctx, `INSERT OR REPLACE INTO main.pg_sync_state(key,value)
+	 SELECT key,value FROM identity_source.pg_sync_state
+	 WHERE key IN ('local_machine_alias','artifact_local_installation_id','artifact_local_machine_name')
+	 AND EXISTS(SELECT 1 FROM identity_source.pg_sync_state WHERE key='local_machine_alias' AND value!='')`); err != nil {
+			return fmt.Errorf("copying local session namespace: %w", err)
+		}
+	}
 	if err := tx.Commit(); err != nil {
 		return fmt.Errorf("committing archive identity copy: %w", err)
 	}

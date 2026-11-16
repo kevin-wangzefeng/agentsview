@@ -519,7 +519,7 @@ func (e *Engine) parseMaterializedS3Source(
 		staged.staged.toolResultImages = e.toolResultImages
 		staged.staged.database = e.db
 		staged.staged.idPrefix = s3SessionIDPrefix(file.Machine)
-		if !strings.HasPrefix(staged.staged.idPrefix, e.idPrefix) {
+		if staged.staged.idPrefix == "" || (!e.localNamespace && !strings.HasPrefix(staged.staged.idPrefix, e.idPrefix)) {
 			staged.staged.idPrefix = e.idPrefix + staged.staged.idPrefix
 		}
 		staged.staged.disableSignals = e.disableSignalRecompute

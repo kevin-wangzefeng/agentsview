@@ -6,6 +6,7 @@ import (
 	"go.kenn.io/agentsview/internal/db"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 )
 
@@ -48,4 +49,23 @@ func TestNamespacedGeminiAppsImport(t *testing.T) {
 	for _, s := range sessions.Sessions {
 		assert.Contains(t, s.ID, "laptop-a~gemini-apps:")
 	}
+}
+
+func TestNamespacedClaudeAIImport(t *testing.T) {
+	d := testDB(t)
+	ctx := t.Context()
+	require.NoError(t, d.ConfigureLocalMachineAlias(ctx, "laptop-a"))
+	first, err := ImportClaudeAI(ctx, d, strings.NewReader(testConversationsJSON), nil)
+	require.NoError(t, err)
+	require.Equal(t, 1, first.Imported)
+	again, err := ImportClaudeAI(ctx, d, strings.NewReader(testConversationsJSON), nil)
+	require.NoError(t, err)
+	require.Zero(t, again.Imported)
+	require.GreaterOrEqual(t, again.Skipped, 1)
+	s, err := d.GetSession(ctx, "laptop-a~claude-ai:import-test-001")
+	require.NoError(t, err)
+	require.NotNil(t, s)
+	old, err := d.GetSession(ctx, "claude-ai:import-test-001")
+	require.NoError(t, err)
+	require.Nil(t, old)
 }

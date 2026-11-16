@@ -3,6 +3,7 @@ package sync_test
 import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+	"go.kenn.io/agentsview/internal/db"
 	"go.kenn.io/agentsview/internal/dbtest"
 	"go.kenn.io/agentsview/internal/parser"
 	syncpkg "go.kenn.io/agentsview/internal/sync"
@@ -40,4 +41,18 @@ func TestNamespacedHermesLocalAndRemoteIdentity(t *testing.T) {
 	missing, err := local.GetSession(t.Context(), "hermes:child")
 	require.NoError(t, err)
 	assert.Nil(t, missing)
+	require.NoError(t, local.UpsertSession(t.Context(), db.Session{ID: "server-a~chatgpt:retained", Agent: "chatgpt", Machine: "local"}))
+	rebuilt := engine.ResyncAll(t.Context(), nil)
+	require.False(t, rebuilt.Aborted, rebuilt.Warnings)
+	alias, err := local.LocalMachineAlias(t.Context())
+	require.NoError(t, err)
+	require.Equal(t, "server-a", alias)
+	owned, err := local.GetSession(t.Context(), first.ID)
+	require.NoError(t, err)
+	require.NotNil(t, owned)
+	require.True(t, local.IsLocalSession(t.Context(), *owned))
+	retained, err := local.GetSession(t.Context(), "server-a~chatgpt:retained")
+	require.NoError(t, err)
+	require.NotNil(t, retained)
+
 }
