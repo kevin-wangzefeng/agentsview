@@ -34,6 +34,7 @@ func newDBCommand() *cobra.Command {
 	cmd.AddCommand(newDBMigrateCommand())
 	cmd.AddCommand(newDBAdoptMachineCommand())
 	cmd.AddCommand(newDBRepairProjectsCommand())
+	cmd.AddCommand(newDBSessionIdentityCommand())
 	return cmd
 }
 

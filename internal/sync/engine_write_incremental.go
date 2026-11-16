@@ -115,12 +115,10 @@ func (e *Engine) writeIncremental(ctx context.Context,
 	subagentLinks := make([]db.ToolCallSubagentLink, len(inc.links))
 	for i, link := range inc.links {
 		subagentLinks[i] = db.ToolCallSubagentLink{
-			ToolUseID: link.ToolUseID,
-			SubagentSessionID: applyIDPrefixToID(
-				e.idPrefix, link.SubagentSessionID,
-			),
-			HasResult:        link.HasResult,
-			ResultContentLen: link.ResultContentLen,
+			ToolUseID:         link.ToolUseID,
+			SubagentSessionID: e.prefixedSessionID(link.SubagentSessionID),
+			HasResult:         link.HasResult,
+			ResultContentLen:  link.ResultContentLen,
 		}
 		toolCall := db.ToolCall{
 			ResultContent: parser.DecodedToolResultContent(
@@ -155,9 +153,7 @@ func (e *Engine) writeIncremental(ctx context.Context,
 		toolCall := db.ToolCall{ResultEvents: resultEvents}
 		for j := range toolCall.ResultEvents {
 			db.PrepareToolResultEvent(&toolCall.ResultEvents[j])
-			toolCall.ResultEvents[j].SubagentSessionID = applyIDPrefixToID(
-				e.idPrefix, toolCall.ResultEvents[j].SubagentSessionID,
-			)
+			toolCall.ResultEvents[j].SubagentSessionID = e.prefixedSessionID(toolCall.ResultEvents[j].SubagentSessionID)
 		}
 		// The database sanitizes after resolving the target category, preserving
 		// raw identity and blocked-output lengths until then.

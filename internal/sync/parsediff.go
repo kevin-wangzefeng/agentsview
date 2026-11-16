@@ -195,6 +195,7 @@ func (e *Engine) ParseDiff(ctx context.Context, opts ParseDiffOptions) (*ParseDi
 
 	// Final sweep: stored sessions never visited by any file.
 	e.parseDiffSweepStored(
+		ctx,
 		report, storedSessions, resolvedSet,
 		len(opts.Agents) == 0, cutPaths, visited,
 	)
@@ -1149,6 +1150,7 @@ func (e *Engine) parseDiffPresenceSweep(
 // for every stored session, including import-only and
 // database-backed agents.
 func (e *Engine) parseDiffSweepStored(
+	ctx context.Context,
 	report *ParseDiffReport,
 	storedSessions []db.Session,
 	resolvedSet map[parser.AgentType]bool,
@@ -1169,7 +1171,7 @@ func (e *Engine) parseDiffSweepStored(
 
 		var reason string
 		switch {
-		case host != "":
+		case host != "" && !e.db.IsLocalSession(ctx, *s):
 			reason = "remote session"
 		case s.DeletedAt != nil:
 			reason = "trashed"

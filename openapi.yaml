@@ -7976,6 +7976,8 @@ components:
           type: array
         local_modified_at:
           type: string
+        local_source:
+          type: boolean
         machine:
           type: string
         message_count:

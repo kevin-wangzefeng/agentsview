@@ -1238,6 +1238,8 @@ type Config struct {
 	// CursorAdminAPIKeyFile names a private file holding the Cursor admin API
 	// key, read by ResolveCursorAdminAPIKey.
 	CursorAdminAPIKeyFile string `json:"-" toml:"cursor_admin_api_key_file"`
+	// LocalMachineAlias is the stable, configured session ID namespace.
+	LocalMachineAlias string `json:"-" toml:"local_machine_alias"`
 
 	// CursorMaxTranscriptMB is the largest Cursor agent transcript, in MiB,
 	// that sync imports. A larger transcript is skipped with a warning.
@@ -2110,6 +2112,7 @@ func (c *Config) applyConfigTOML(data string) error {
 		RawSync                        any                    `toml:"raw_sync"`
 		LocalMachineName               *string                `toml:"local_machine_name"`
 		ReportingMachineID             string                 `toml:"reporting_machine_id"`
+		LocalMachineAlias              *string                `toml:"local_machine_alias"`
 		GithubToken                    string                 `toml:"github_token"`
 		ResolvePushLinks               bool                   `toml:"resolve_push_links"`
 		CursorSecret                   string                 `toml:"cursor_secret"`
@@ -2226,6 +2229,12 @@ func (c *Config) applyConfigTOML(data string) error {
 	}
 	if file.CursorSecret != "" {
 		c.CursorSecret = file.CursorSecret
+	}
+	if file.LocalMachineAlias != nil {
+		if err := ValidateLocalMachineAlias(*file.LocalMachineAlias); err != nil {
+			return err
+		}
+		c.LocalMachineAlias = *file.LocalMachineAlias
 	}
 	if file.LocalMachineName != nil {
 		name := strings.TrimSpace(*file.LocalMachineName)

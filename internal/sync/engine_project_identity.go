@@ -185,7 +185,7 @@ func (e *Engine) recordCheckoutRemoteLocked(skipSessionKey string, obs export.Pr
 // mayProbeLocalPath also guards export.NormalizeRootPath, which resolves
 // symlinks and would reach into a protected location on its own.
 func (e *Engine) mayDiscoverLocalProject(machine, path string) bool {
-	return !e.disableProjectDiscovery && e.idPrefix == "" && e.pathRewriter == nil &&
+	return !e.disableProjectDiscovery && (e.idPrefix == "" || e.localNamespace) && e.pathRewriter == nil &&
 		e.isLocalMachineAttribution(machine) && e.mayProbeLocalPath(path)
 }
 

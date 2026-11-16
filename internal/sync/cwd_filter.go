@@ -265,7 +265,7 @@ func (e *Engine) reconcileFilteredSourceCwd(ctx context.Context,
 		)) {
 			continue
 		}
-		id := applyIDPrefixToID(e.idPrefix, result.Session.ID)
+		id := e.prefixedSessionID(result.Session.ID)
 		agent := string(result.Session.Agent)
 		path := e.effectiveSourcePath(result.Session.File.Path)
 		if id == "" || agent == "" || path == "" {

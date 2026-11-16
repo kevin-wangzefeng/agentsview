@@ -842,7 +842,7 @@ func (e *Engine) sqliteContainerSourceFresh(ctx context.Context, file parser.Dis
 	if !ok || current != trusted.state {
 		return false
 	}
-	fullID := applyIDPrefixToID(e.idPrefix, string(file.Agent)+":"+sessionID)
+	fullID := e.prefixedSessionID(string(file.Agent) + ":" + sessionID)
 	return e.db.GetSessionDataVersion(ctx, fullID) >= db.CurrentDataVersion() &&
 		e.db.GetSessionFilePath(ctx, fullID) == e.effectiveSourcePath(file.Path)
 }

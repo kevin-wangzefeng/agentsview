@@ -46,6 +46,7 @@ export interface ServiceSessionDetail {
   is_truncated?: boolean;
   labels?: string[];
   local_modified_at?: string;
+  local_source?: boolean;
   machine: string;
   message_count: number;
   mid_task_compaction_count: number;

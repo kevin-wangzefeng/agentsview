@@ -464,6 +464,7 @@ type Engine struct {
 	archiveWriteProvenance  func(*db.Session, string) (db.ArchiveSessionProvenance, error)
 	parserExclusionPolicy   func(context.Context, []string) error
 	idPrefix                string
+	localNamespace          bool
 	pathRewriter            func(string) string
 	storedPathResolver      func(string) (string, bool)
 	completeSourceMirror    bool
@@ -868,6 +869,7 @@ func NewEngine(ctx context.Context,
 		originMetadata:                cfg.OriginMetadata,
 		frictionEnabled:               cfg.FrictionEnabled,
 		stableSourceSnapshots:         cfg.StableSourceSnapshots,
+		localNamespace:          cfg.IDPrefix != "" && database.IsLocalSession(ctx, db.Session{ID: cfg.IDPrefix + "identity-probe", Machine: cfg.Machine}),
 		idPrefix:                      cfg.IDPrefix,
 		archiveSessionPolicy:          cfg.ArchiveSessionPolicy,
 		archiveWriteProvenance:        cfg.ArchiveWriteProvenance,
@@ -2404,7 +2406,7 @@ func (e *Engine) expandOmnigentInheritedMetadataSources(
 		if !found {
 			continue
 		}
-		parentID := applyIDPrefixToID(e.idPrefix, rawID)
+		parentID := e.prefixedSessionID(rawID)
 		if _, exists := seenParents[parentID]; exists {
 			continue
 		}
@@ -6010,9 +6012,7 @@ func (e *Engine) reconciliationCandidate(ctx context.Context,
 					agent, transcriptSize, transcriptMtime,
 				)
 			}
-			fullID := applyIDPrefixToID(
-				e.idPrefix, claudeFormatArchiveSessionID(agent, identity),
-			)
+			fullID := e.prefixedSessionID(claudeFormatArchiveSessionID(agent, identity))
 			storedPath := e.db.GetSessionFilePath(ctx, fullID)
 			if agent == parser.AgentIcodemate {
 				preferredAgainstStored := storedPath != "" &&
@@ -7551,10 +7551,7 @@ func (e *Engine) filterFilesByMtime(
 		}
 		if usesCompositeSidecarFreshness(f.Agent, f.Path) {
 			rawSessionID := claudeSessionIDFromPath(f.Path)
-			sessionID := applyIDPrefixToID(
-				e.idPrefix,
-				claudeFormatArchiveSessionID(f.Agent, rawSessionID),
-			)
+			sessionID := e.prefixedSessionID(claudeFormatArchiveSessionID(f.Agent, rawSessionID))
 			if e.icodemateCLIDeletedCompanionMtime(ctx,
 				sessionID, f.Path, mtime,
 			) >= cutoffNs {
@@ -8530,7 +8527,7 @@ func (e *Engine) syncProviderDBBackedAgent(
 		complete := true
 		ids := make([]string, 0, len(pending))
 		for _, pw := range pending {
-			ids = append(ids, applyIDPrefixToID(e.idPrefix, pw.sess.ID))
+			ids = append(ids, e.prefixedSessionID(pw.sess.ID))
 		}
 		reserved, err := e.db.SessionPushReservations(ctx, ids)
 		if err != nil {
@@ -8540,7 +8537,7 @@ func (e *Engine) syncProviderDBBackedAgent(
 		}
 		active := pending[:0]
 		for _, pw := range pending {
-			if reserved[applyIDPrefixToID(e.idPrefix, pw.sess.ID)] {
+			if reserved[e.prefixedSessionID(pw.sess.ID)] {
 				stats.RecordSkip()
 				complete = false
 				continue
@@ -9067,7 +9064,7 @@ func (e *Engine) collectAndBatchWithOptions(
 				// waited in memory, so seed it again under this write turn.
 				ids := make([]string, 0, len(pending))
 				for _, pw := range pending {
-					ids = append(ids, applyIDPrefixToID(e.idPrefix, pw.sess.ID))
+					ids = append(ids, e.prefixedSessionID(pw.sess.ID))
 				}
 				children, err := e.db.SubagentChildSessionIDs(completionCtx, ids)
 				if err == nil {
@@ -9142,9 +9139,7 @@ func (e *Engine) collectAndBatchWithOptions(
 						if !outcome.written[j] {
 							continue
 						}
-						ids = append(ids, applyIDPrefixToID(
-							e.idPrefix, pending[j].sess.ID,
-						))
+						ids = append(ids, e.prefixedSessionID(pending[j].sess.ID))
 					}
 					if err := e.db.SetSessionDataVersionsContext(
 						completionCtx, ids, db.CurrentDataVersion(),
@@ -9432,7 +9427,7 @@ func (e *Engine) collectAndBatchWithOptions(
 			stats.recordDeferred(r.path)
 		}
 		for _, cause := range r.retryCauses {
-			cause.sessionID = applyIDPrefixToID(e.idPrefix, cause.sessionID)
+			cause.sessionID = e.prefixedSessionID(cause.sessionID)
 			stats.recordRetryCause(cause)
 		}
 		proofWithheld := r.sourceProofWithheld(false)
@@ -9498,12 +9493,12 @@ func (e *Engine) collectAndBatchWithOptions(
 		}
 		if r.agent == parser.AgentAntigravityCLI {
 			for _, cause := range r.retryCauses {
-				if reserved[applyIDPrefixToID(e.idPrefix, cause.sessionID)] {
+				if reserved[e.prefixedSessionID(cause.sessionID)] {
 					stats.Failed--
 				}
 			}
 		}
-		if r.incremental != nil && reserved[applyIDPrefixToID(e.idPrefix, r.incremental.sessionID)] {
+		if r.incremental != nil && reserved[e.prefixedSessionID(r.incremental.sessionID)] {
 			stats.RecordSkip()
 			recordFileOK(r)
 			stats.sessionPushReservedFiles++
@@ -9716,7 +9711,7 @@ func (e *Engine) collectAndBatchWithOptions(
 		allowed, vetoed := e.splitResultsByCwdFilter(r.results, sourceCwd)
 		reservedResults := 0
 		for _, result := range allowed {
-			if reserved[applyIDPrefixToID(e.idPrefix, result.Session.ID)] {
+			if reserved[e.prefixedSessionID(result.Session.ID)] {
 				reservedResults++
 			}
 		}
@@ -9797,7 +9792,7 @@ func (e *Engine) collectAndBatchWithOptions(
 				}
 				kept := allowed[:0]
 				for _, pr := range allowed {
-					id := applyIDPrefixToID(e.idPrefix, pr.Session.ID)
+					id := e.prefixedSessionID(pr.Session.ID)
 					if reserved[id] {
 						continue
 					}
@@ -9886,8 +9881,8 @@ func (e *Engine) collectAndBatchWithOptions(
 					sourceCwdResolution:     r.sourceCwdResolution,
 					sourceCwdStored:         r.sourceCwdStored,
 					sourceCwdStoredOK:       r.sourceCwdStoredOK,
-					sourceCompletionSkipped: sourceCompletionSkipped[applyIDPrefixToID(e.idPrefix, pr.Session.ID)],
-					sourceReserved:          reserved[applyIDPrefixToID(e.idPrefix, pr.Session.ID)],
+					sourceCompletionSkipped: sourceCompletionSkipped[e.prefixedSessionID(pr.Session.ID)],
+					sourceReserved:          reserved[e.prefixedSessionID(pr.Session.ID)],
 					verifiedCapture:         r.verifiedCapture,
 					verifiedMtime:           r.verifiedMtime,
 					verifiedStateOK:         r.verifiedStateOK,
@@ -10698,7 +10693,7 @@ func (e *Engine) providerSourceLowerRanked(
 	fullSessionID := applyIDPrefixToID(
 		provider.Definition().IDPrefix, identity,
 	)
-	fullSessionID = applyIDPrefixToID(e.idPrefix, fullSessionID)
+	fullSessionID = e.prefixedSessionID(fullSessionID)
 	storedPath := e.db.GetSessionFilePath(ctx, fullSessionID)
 	return e.storedSourceRanksHigher(ctx, provider, storedPath, candidate)
 }
@@ -11025,7 +11020,7 @@ func (e *Engine) providerSingleSessionFresh(
 	if e.pathRewriter != nil {
 		lookupPath = e.pathRewriter(path)
 	}
-	fullID := applyIDPrefixToID(e.idPrefix, sessionID)
+	fullID := e.prefixedSessionID(sessionID)
 	// statPath is the on-disk file the stat came from: lookupPath when it
 	// resolves (local sync, where lookupPath == path), otherwise the physical
 	// source path (remote sync rewrites path to a non-local logical key). The
@@ -12021,7 +12016,7 @@ func (e *Engine) normalizePendingWriteMachines(
 		if batch[i].sourceReserved || batch[i].sess.ID == "" {
 			continue
 		}
-		id := applyIDPrefixToID(e.idPrefix, batch[i].sess.ID)
+		id := e.prefixedSessionID(batch[i].sess.ID)
 		if _, exists := indexes[id]; !exists {
 			ids = append(ids, id)
 		}
@@ -12145,7 +12140,7 @@ func (e *Engine) markStaleFailedMemberWrite(ctx context.Context, pw pendingWrite
 	// Sessions are stored under the remote-sync prefixed ID
 	// (applyRemoteRewrites in prepareSessionWrite), so the demotion must
 	// target the same row.
-	id := applyIDPrefixToID(e.idPrefix, pw.sess.ID)
+	id := e.prefixedSessionID(pw.sess.ID)
 	staleVersion := max(db.CurrentDataVersion()-1, 0)
 	if e.db.GetSessionDataVersion(ctx, id) > staleVersion {
 		if err := e.db.SetSessionDataVersion(ctx, id, staleVersion); err != nil {
@@ -12276,7 +12271,7 @@ func (e *Engine) preserveUnavailableSourceProjects(
 				continue
 			}
 		}
-		storedID := applyIDPrefixToID(e.idPrefix, sess.ID)
+		storedID := e.prefixedSessionID(sess.ID)
 		if _, exists := indexes[storedID]; !exists {
 			ids = append(ids, storedID)
 		}
@@ -12509,7 +12504,7 @@ func (e *Engine) writeBatchWithOutcomeContext(
 		}
 		if claudeSources != nil || pw.sess.CodexFork != nil || pw.ordinalDrift {
 			// Keep contributing paths and content in the same transaction.
-			version := e.db.GetSessionDataVersion(ctx, applyIDPrefixToID(e.idPrefix, pw.sess.ID))
+			version := e.db.GetSessionDataVersion(ctx, e.prefixedSessionID(pw.sess.ID))
 			stale := version > 0 && version < db.CurrentDataVersion()
 			written := e.writeBatchBulkWithOutcomeContext(ctx, batch[i:i+1], forceReplace || stale)
 			outcome.writtenSessions += written.writtenSessions
@@ -12928,9 +12923,7 @@ func (e *Engine) prepareSessionNormalizedWithObserverContext(
 	}
 
 	if prepared.PlanUsage != nil {
-		prepared.PlanUsage.CountedUnder = applyIDPrefixToID(
-			e.idPrefix, prepared.PlanUsage.CountedUnder,
-		)
+		prepared.PlanUsage.CountedUnder = e.prefixedSessionID(prepared.PlanUsage.CountedUnder)
 	}
 	if candidate.Parsed.Session.Agent == parser.AgentCodexCloud {
 		if err := e.keepCodexCloudUsage(ctx, &prepared.PreparedSession); err != nil {
@@ -13990,8 +13983,8 @@ func (e *Engine) writeSessionFullWithResolver(
 // ID, e.g. Zencoder header ID vs filename), then falls back
 // to agent-specific path reconstruction.
 func (e *Engine) FindSourceFile(ctx context.Context, sessionID string) string {
-	host, rawID := parser.StripHostPrefix(sessionID)
-	if host != "" {
+	_, rawID := parser.StripHostPrefix(sessionID)
+	if !e.isLocalSessionID(ctx, sessionID) {
 		if fp := e.db.GetSessionFilePath(ctx, sessionID); isS3SourcePath(fp) {
 			return fp
 		}
@@ -14277,8 +14270,8 @@ func providerOutcomeContainsSession(
 // file, but OpenCode storage sessions derive their effective mtime
 // from the session JSON plus related message/part files.
 func (e *Engine) SourceMtime(ctx context.Context, sessionID string) int64 {
-	host, rawID := parser.StripHostPrefix(sessionID)
-	if host != "" {
+	_, rawID := parser.StripHostPrefix(sessionID)
+	if !e.isLocalSessionID(ctx, sessionID) {
 		if fp := e.db.GetSessionFilePath(ctx, sessionID); isS3SourcePath(fp) {
 			agent := parser.AgentType("")
 			if sess, err := e.db.GetSession(
@@ -14635,8 +14628,7 @@ func (e *Engine) syncSingleSessionContext(ctx context.Context, sessionID string,
 	if strings.HasPrefix(e.db.GetSessionFilePath(ctx, sessionID), "archive://") {
 		return errors.New("reparse attached archive sessions with agentsview source sync --full")
 	}
-	host, _ := parser.StripHostPrefix(sessionID)
-	if host != "" && !isS3SourcePath(e.db.GetSessionFilePath(ctx, sessionID)) {
+	if !e.isLocalSessionID(ctx, sessionID) && !isS3SourcePath(e.db.GetSessionFilePath(ctx, sessionID)) {
 		return fmt.Errorf(
 			"cannot sync remote session %s locally", sessionID,
 		)
@@ -15078,7 +15070,7 @@ func (e *Engine) processAndWriteSessionFile(
 	// Handle incremental updates from processFile (e.g.
 	// append-only JSONL that was already synced).
 	if res.incremental != nil {
-		if reserved[applyIDPrefixToID(e.idPrefix, res.incremental.sessionID)] {
+		if reserved[e.prefixedSessionID(res.incremental.sessionID)] {
 			return false, sessionsChanged, nil
 		}
 		if err := e.writeIncremental(ctx, res.incremental); err != nil {

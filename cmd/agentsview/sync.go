@@ -967,6 +967,7 @@ func localSyncEngineConfig(appCfg config.Config) sync.EngineConfig {
 		IncludeCwdPrefixes:      appCfg.SyncIncludeCwdPrefixes,
 		ScanProtectedPaths:      appCfg.ScanProtectedPaths,
 		Machine:                 appCfg.LocalSessionMachine(),
+		IDPrefix:                appCfg.LocalSessionIDPrefix(),
 		BlockedResultCategories: appCfg.ResultContentBlockedCategories,
 		ArchiveContent:          appCfg.ArchiveContent,
 		FrictionEnabled:         appCfg.Friction.Enabled,

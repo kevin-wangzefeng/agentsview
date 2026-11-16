@@ -16,7 +16,11 @@ func derefString(s *string) string {
 }
 
 func (e *Engine) applyIDPrefixToSessionIDs(ids []string) []string {
-	return applyIDPrefixToIDs(e.idPrefix, ids)
+	result := make([]string, len(ids))
+	for i, id := range ids {
+		result[i] = e.prefixedSessionID(id)
+	}
+	return result
 }
 
 // applyRemoteRewrites rewrites stored source paths and, when configured,
@@ -40,13 +44,13 @@ func (e *Engine) applyRemoteRewritesContext(
 	if e.idPrefix == "" {
 		return nil
 	}
-	s.ID = applyIDPrefixToID(e.idPrefix, s.ID)
+	s.ID = e.prefixedSessionID(s.ID)
 	if s.ParentSessionID != nil && *s.ParentSessionID != "" {
-		p := applyIDPrefixToID(e.idPrefix, *s.ParentSessionID)
+		p := e.prefixedSessionID(*s.ParentSessionID)
 		s.ParentSessionID = &p
 	}
 	if s.ParserParentSessionID != nil && *s.ParserParentSessionID != "" {
-		p := applyIDPrefixToID(e.idPrefix, *s.ParserParentSessionID)
+		p := e.prefixedSessionID(*s.ParserParentSessionID)
 		s.ParserParentSessionID = &p
 	}
 	s.LaunchedRuns = applyIDPrefixToIDs(e.idPrefix, s.LaunchedRuns)
@@ -61,18 +65,12 @@ func (e *Engine) applyRemoteRewritesContext(
 			}
 			msgs[i].ToolCalls[j].SessionID = s.ID
 			if msgs[i].ToolCalls[j].SubagentSessionID != "" {
-				msgs[i].ToolCalls[j].SubagentSessionID = applyIDPrefixToID(
-					e.idPrefix,
-					msgs[i].ToolCalls[j].SubagentSessionID,
-				)
+				msgs[i].ToolCalls[j].SubagentSessionID = e.prefixedSessionID(msgs[i].ToolCalls[j].SubagentSessionID)
 			}
 			for k := range msgs[i].ToolCalls[j].ResultEvents {
 				re := &msgs[i].ToolCalls[j].ResultEvents[k]
 				if re.SubagentSessionID != "" {
-					re.SubagentSessionID = applyIDPrefixToID(
-						e.idPrefix,
-						re.SubagentSessionID,
-					)
+					re.SubagentSessionID = e.prefixedSessionID(re.SubagentSessionID)
 				}
 			}
 		}

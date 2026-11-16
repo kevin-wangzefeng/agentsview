@@ -206,6 +206,10 @@ func (b *directBackend) Get(
 	}
 	hideStaleSecretCount(s, secrets.ActiveRulesVersions())
 	detail := buildSessionDetail(s)
+	if local, ok := b.db.(*db.DB); ok {
+		value := local.IsLocalSession(ctx, *s)
+		detail.LocalSource = &value
+	}
 	detail.PlanUsage = planUsage.PlanUsageView()
 	detail.CaptureCoverage = planUsage.CaptureCoverageView()
 	return detail, nil

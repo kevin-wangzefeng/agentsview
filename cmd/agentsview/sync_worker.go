@@ -519,6 +519,7 @@ func workerEngineConfig(cfg config.Config) sync.EngineConfig {
 		IncludeCwdPrefixes:      cfg.SyncIncludeCwdPrefixes,
 		ScanProtectedPaths:      cfg.ScanProtectedPaths,
 		Machine:                 cfg.LocalSessionMachine(),
+		IDPrefix:                cfg.LocalSessionIDPrefix(),
 		BlockedResultCategories: cfg.ResultContentBlockedCategories,
 		ToolResultImages:        cfg.ToolResultImages,
 		AssetsDir:               filepath.Join(cfg.DataDir, "assets"),

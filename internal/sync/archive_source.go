@@ -24,12 +24,12 @@ func (e *Engine) sessionArchiveProvenance(session *db.Session, native string) (*
 func (e *Engine) validateSourceSessionOwnership(ctx context.Context, res processResult) (map[string]bool, error) {
 	ids := make([]string, 0, len(res.results)+len(res.excludedSessionIDs)+len(res.emptyPlaceholderSessionIDs)+1)
 	for _, result := range res.results {
-		ids = append(ids, applyIDPrefixToID(e.idPrefix, result.Session.ID))
+		ids = append(ids, e.prefixedSessionID(result.Session.ID))
 	}
 	ids = append(ids, e.applyIDPrefixToSessionIDs(res.excludedSessionIDs)...)
 	ids = append(ids, e.applyIDPrefixToSessionIDs(res.emptyPlaceholderSessionIDs)...)
 	if res.incremental != nil {
-		ids = append(ids, applyIDPrefixToID(e.idPrefix, res.incremental.sessionID))
+		ids = append(ids, e.prefixedSessionID(res.incremental.sessionID))
 	}
 	reserved, err := e.db.SessionPushReservations(ctx, ids)
 	if err != nil {
@@ -40,7 +40,7 @@ func (e *Engine) validateSourceSessionOwnership(ctx context.Context, res process
 		baseline = old
 	}
 	for _, result := range res.results {
-		if reserved[applyIDPrefixToID(e.idPrefix, result.Session.ID)] {
+		if reserved[e.prefixedSessionID(result.Session.ID)] {
 			continue
 		}
 		session, err := ingest.ConvertSessionContext(ctx, result.Session, nil)

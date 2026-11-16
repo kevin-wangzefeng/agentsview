@@ -63,15 +63,14 @@ export class SessionOpeners {
 
   private readonly session = $derived.by(() => this.getSession());
 
-  // Remote sessions have host-prefixed IDs (host~rawID).
-  readonly isLocal = $derived(!this.session?.id.includes("~"));
+  readonly isLocal = $derived(this.session?.local_source ?? !this.session?.id.includes("~"));
 
   readonly canLaunch = $derived(
     this.session ? canResumeSession(this.session) && this.isLocal : false,
   );
 
   readonly codexLink = $derived(
-    this.session ? codexDesktopLink(this.session.agent, this.session.id) : null,
+    this.session ? codexDesktopLink(this.session.agent, this.session.id, this.isLocal) : null,
   );
 
   readonly claudeLink = $derived(
