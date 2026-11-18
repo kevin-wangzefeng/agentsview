@@ -11,8 +11,8 @@ import (
 	"go.kenn.io/agentsview/internal/parser"
 )
 
-// ImportGeminiApps reads a Google Takeout Gemini Apps HTML export and upserts
-// each Prompted activity through the shared import persistence path.
+// ImportGeminiApps reads Takeout HTML or versioned webpage JSON through the
+// shared import persistence path. Different source formats keep separate IDs.
 func ImportGeminiApps(
 	ctx context.Context,
 	store db.Store,
@@ -56,9 +56,21 @@ func ImportGeminiApps(
 					return err
 				}
 			}
+			if strings.Contains(result.Session.ID, "gemini-apps:json:") {
+				if err := validateGeminiJSONPrefix(ctx, store, result); err != nil {
+					stats.record(result.Session.ID, importSkipped, err)
+					return nil
+				}
+			}
 			status, err := upsertConversation(
 				ctx, store, result, fts, claudeAIMessages,
 			)
+			if err == nil && strings.Contains(result.Session.ID, "gemini-apps:json:") {
+				if local, ok := store.(*db.DB); ok {
+					quality := result.Session.ExportQuality
+					_, err = local.UpdateSessionLabels(ctx, result.Session.ID, []string{"source=gemini-json", "export-quality=" + quality}, []string{"export-quality=complete", "export-quality=partial"})
+				}
+			}
 			stats.record(result.Session.ID, status, err)
 			cb.progress(stats)
 			return nil
@@ -87,4 +99,24 @@ func mergeGeminiAppsStoredTurns(ctx context.Context, store db.Store, result *par
 	}
 	result.Messages = append(stored, result.Messages...)
 	return parser.NormalizeGeminiAppsConversation(result)
+}
+
+// Webpage JSON is an authoritative snapshot, not a bag of Takeout activities.
+// Permit exact reimports and prefix extensions; preserve history on divergence.
+func validateGeminiJSONPrefix(ctx context.Context, store db.Store, result parser.ParseResult) error {
+	old, err := store.GetAllMessages(ctx, result.Session.ID)
+	if err != nil {
+		return err
+	}
+	incoming := storedFormMessages(store, claudeAIMessages(result.Session.ID, result.Messages))
+	if len(incoming) < len(old) {
+		return refuse(RefusalShorterExport, errors.New("Gemini JSON export would shorten archived conversation"))
+	}
+	for i, m := range old {
+		n := incoming[i]
+		if m.SourceUUID != n.SourceUUID || !sameTurn(m, n) || m.Content != n.Content {
+			return refuse(RefusalDiverged, errors.New("Gemini JSON export diverges from archived message IDs or content"))
+		}
+	}
+	return nil
 }

@@ -1580,9 +1580,11 @@ type ParsedSession struct {
 	GitBranch        string
 	// GitRemote is the sanitized repository URL recorded by the provider.
 	// It remains evidence when the original checkout is no longer available.
-	GitRemote          string
-	SourceSessionID    string
-	SourceVersion      string
+	GitRemote       string
+	SourceSessionID string
+	SourceVersion   string
+	// ExportQuality is a source-declared completeness hint, persisted as an import label.
+	ExportQuality      string
 	GroupKey           string `json:"group_key,omitempty"`
 	KeepStoredGroupKey bool   `json:"keep_stored_group_key,omitempty"`
 	// TranscriptFidelity classifies how complete a stored transcript is
