@@ -245,8 +245,12 @@ directory containing the extracted export.
 
 Conversation turns are imported as sessions. Providers that emit
 thinking/reasoning blocks or tool usage preserve those message types;
-each Gemini Apps `Prompted` record becomes one user message containing its
-complete visible plain text. HTML presentation does not infer speaker roles;
+each Gemini Apps `Prompted` record remains one session. In the observed
+content-cell layout, the standalone timestamp between two line breaks separates
+the user prompt from the assistant response. Responses become assistant
+messages; absent visible responses do not create empty messages. Older
+header-timestamp layouts retain their single-message behavior. Paragraphs alone
+do not establish roles. Original multi-turn conversations are not regrouped;
 inline code and preformatted text remain text without generated Markdown.
 
 ### Images (ChatGPT)
@@ -365,3 +369,10 @@ What happens to a listed session:
 
 Sessions you don't list are imported as usual. Gemini Apps imports don't
 support `--replace`.
+
+For Takeout directories containing both an original HTML and a test copy, import
+only the original HTML file. Directory imports read both copies as separate
+activity records. Reimporting the same file preserves timestamp-based session
+IDs and updates merged messages to separate roles, provided the import namespace
+and source order are unchanged. Validate existing IDs before repairing a live
+archive.

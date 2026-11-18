@@ -211,6 +211,7 @@ func planGeminiAppsCell(cell *html.Node) (bool, ParseResult, error) {
 	if label != "prompted" {
 		return true, ParseResult{}, nil
 	}
+	var timestampNode *html.Node
 	headerText := normalizeMetadata(geminiAppsText(header, false))
 	if contentLayout {
 		// Metadata is a separate direct child. Do not mistake a date in the
@@ -221,6 +222,7 @@ func planGeminiAppsCell(cell *html.Node) (bool, ParseResult, error) {
 			for _, re := range []*regexp.Regexp{geminiAppsTimestampRE, geminiAppsChineseTimestampRE} {
 				if match := re.FindString(text); match != "" && match == text {
 					headerText = text
+					timestampNode = child
 					break
 				}
 			}
@@ -247,14 +249,34 @@ func planGeminiAppsCell(cell *html.Node) (bool, ParseResult, error) {
 		return true, ParseResult{}, errors.New("prompted activity record has no content cell")
 	}
 	payload := geminiAppsContentText(content, match[0])
+	var answer string
 	if contentLayout {
-		payload = strings.TrimSpace(strings.TrimPrefix(payload, "Prompted"))
+		// Only split the observed Takeout layout at its timestamp boundary.
+		// Paragraphs and wording inside a response do not establish roles.
+		if timestampNode == nil || timestampNode.Type != html.TextNode ||
+			timestampNode.PrevSibling == nil || timestampNode.PrevSibling.Data != "br" ||
+			timestampNode.NextSibling == nil || timestampNode.NextSibling.Data != "br" {
+			return true, ParseResult{}, geminiAppsUnsupportedError{errors.New("unsupported Gemini Apps prompt/response boundary")}
+		}
+		var promptText, answerText strings.Builder
+		for child := content.FirstChild; child != timestampNode; child = child.NextSibling {
+			promptText.WriteString(geminiAppsVisibleTextInContext(child, false))
+		}
+		for child := timestampNode.NextSibling.NextSibling; child != nil; child = child.NextSibling {
+			answerText.WriteString(geminiAppsVisibleTextInContext(child, false))
+		}
+		payload = strings.TrimSpace(strings.TrimPrefix(normalizeGeminiAppsContentText(promptText.String()), "Prompted"))
+		answer = normalizeGeminiAppsContentText(answerText.String())
 	}
 	if payload == "" {
 		return true, ParseResult{}, errors.New("prompted activity record has no prompt")
 	}
 	result := ParseResult{Session: ParsedSession{Project: "gemini.google.com", Machine: "local", Agent: AgentGeminiApps, FirstMessage: payload, SessionName: payload, StartedAt: ts, EndedAt: ts, MessageCount: 1, UserMessageCount: 1}}
 	result.Messages = []ParsedMessage{{Ordinal: 0, Role: RoleUser, Content: payload, Timestamp: ts, ContentLength: len(payload)}}
+	if answer != "" {
+		result.Messages = append(result.Messages, ParsedMessage{Ordinal: 1, Role: RoleAssistant, Content: answer, Timestamp: ts, ContentLength: len(answer)})
+		result.Session.MessageCount = len(result.Messages)
+	}
 	return true, result, nil
 }
 
