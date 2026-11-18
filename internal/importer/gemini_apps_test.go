@@ -416,3 +416,35 @@ func TestImportGeminiAppsReportsTrashedSession(t *testing.T) {
 	assert.Equal(t, 1, stats.Errors)
 	assert.Equal(t, []ImportRefusal{{SessionID: id, Reason: RefusalTrashed}}, stats.Refusals)
 }
+
+func TestImportGeminiAppsRepairsMergedRoles(t *testing.T) {
+	d := testDB(t)
+	path := filepath.Join(t.TempDir(), "activity.html")
+	old := geminiAppsImportDocument(geminiAppsImportPromptedCell("Jan 2, 2025, 3:04:05 PM GMT+8", "question</p><p>answer"))
+	require.NoError(t, os.WriteFile(path, []byte(old), 0o600))
+	first, err := ImportGeminiApps(t.Context(), d, path, nil)
+	require.NoError(t, err)
+	assert.Equal(t, 1, first.Imported)
+	ids := geminiAppsSessionIDs(t, d)
+	fixed := `<!doctype html><html><head><title>我的活动记录</title></head><body><div class="outer-cell"><div class="header-cell">Gemini Apps</div><div class="content-cell">Prompted&nbsp;question<br>Jan 2, 2025, 3:04:05 PM GMT+8<br><p>answer</p></div></div></body></html>`
+	require.NoError(t, os.WriteFile(path, []byte(fixed), 0o600))
+	second, err := ImportGeminiApps(t.Context(), d, path, nil)
+	require.NoError(t, err)
+	assert.Equal(t, 1, second.Updated)
+	assert.Zero(t, second.Imported)
+	assert.Equal(t, ids, geminiAppsSessionIDs(t, d))
+	for id := range ids {
+		msgs, err := d.GetAllMessages(t.Context(), id)
+		require.NoError(t, err)
+		require.Len(t, msgs, 2)
+		assert.Equal(t, "user", msgs[0].Role)
+		assert.Equal(t, "question", msgs[0].Content)
+		assert.Equal(t, "assistant", msgs[1].Role)
+		assert.Equal(t, "answer", msgs[1].Content)
+	}
+	third, err := ImportGeminiApps(t.Context(), d, path, nil)
+	require.NoError(t, err)
+	assert.Zero(t, third.Imported)
+	assert.Zero(t, third.Updated)
+	assert.Equal(t, 1, third.Skipped)
+}

@@ -2032,8 +2032,10 @@ fixtures retain this field; missing identities remain source-local.
 
 - **Format:** Google Takeout `My Activity` HTML containing Gemini Apps activity
   cells. Each compatible `Prompted` record is imported as one one-turn session
-  with exactly one user message containing the complete visible plain text;
-  HTML presentation does not infer speaker roles or generate Markdown. Canvas,
+  with a user prompt and, when present, a separate assistant response in the
+  observed content-cell layout. The standalone timestamp between line breaks
+  establishes the role boundary; paragraph styling does not. Older header-date
+  layouts retain one user message. No Markdown is generated. Canvas,
   feedback, and unknown record kinds are counted as skipped. Explicitly
   identified cells from other Takeout products are ignored. The current parser
   supports the observed English and Simplified Chinese rendering for Gemini Apps
@@ -2051,8 +2053,10 @@ fixtures retain this field; missing identities remain source-local.
   activity HTML schema, so markup, labels, timestamp zones, and future record
   kinds remain observed compatibility evidence from sanitized exports. No
   additional translated activity label vocabulary is claimed. The Chinese layout
-  was checked against user-reported structural observations on 2026-10-26 and
-  synthetic fixtures, not a complete raw export. It supports `我的活动记录`,
+  was checked against a complete private HTML export on 2026-11-18: 1384
+  activity cells, 1320 Prompted records and 1301 visible responses. Regression
+  fixtures contain synthetic text only. Conversation links exist but grouping
+  by those links remains unimplemented. It supports `我的活动记录`,
   direct `header-cell` product text, `Prompted` in `content-cell`, and
   `YYYY年M月D日 HH:MM:SS ZONE` dates. Chinese-date `CST` is ambiguous and
   requires `AGENTSVIEW_GEMINI_APPS_TIMEZONE=Asia/Shanghai` (or the actual
