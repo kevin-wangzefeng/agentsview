@@ -2031,8 +2031,9 @@ fixtures retain this field; missing identities remain source-local.
 ## Gemini Apps (`gemini-apps`)
 
 - **Format:** Google Takeout `My Activity` HTML containing Gemini Apps activity
-  cells. Each compatible `Prompted` record is imported as one one-turn session
-  with a user prompt and, when present, a separate assistant response in the
+  cells. Compatible `Prompted` records sharing a Gemini conversation URL in
+  Takeout metadata are grouped into one session, with a user prompt and, when
+  present, a separate assistant response per activity in the
   observed content-cell layout. The standalone timestamp between line breaks
   establishes the role boundary; paragraph styling does not. Older header-date
   layouts retain one user message. No Markdown is generated. Canvas,
@@ -2042,11 +2043,16 @@ fixtures retain this field; missing identities remain source-local.
   cells and reports other declared locales or otherwise unsupported localized Gemini candidates
   before emitting sessions. Inline code remains inline text, while
   preformatted text preserves authored spaces, tabs, newlines, and backticks
-  as data. Session IDs use the canonical UTC timestamp plus a zero-based
-  occurrence index among admitted `Prompted` records sharing that timestamp.
-  Records with other timestamps can be inserted or reordered without changing
-  existing IDs; order remains a tie-breaker only for exact timestamp
-  collisions.
+  as data. Grouped session IDs use `gemini-apps:conversation:` plus the SHA256
+  of the canonical `https://gemini.google.com/app/<id>` metadata URL. Links
+  inside prompt/response content are ignored. Missing or ambiguous metadata
+  links retain legacy activity IDs based on canonical UTC timestamp and occurrence.
+  Turns are ordered by UTC timestamp, then exact prompt text for equal timestamps.
+  Exact timestamp/prompt repeats are deduplicated, missing replies may be filled,
+  and conflicting nonempty replies fail instead of overwriting content. Sequential
+  exports merge with already stored grouped turns, preserving partial history.
+  These new grouped IDs do not replace old activity IDs automatically; validate a
+  fresh archive before a separately authorized migration of old records.
 - **Evidence:** `no-public-source`.
 - **Upstream:** Google's Takeout documentation and public format references were
   searched 2026-08-01. Google does not publish a versioned Gemini Apps
@@ -2055,8 +2061,13 @@ fixtures retain this field; missing identities remain source-local.
   additional translated activity label vocabulary is claimed. The Chinese layout
   was checked against a complete private HTML export on 2026-11-18: 1384
   activity cells, 1320 Prompted records and 1301 visible responses. Regression
-  fixtures contain synthetic text only. Conversation links exist but grouping
-  by those links remains unimplemented. It supports `我的活动记录`,
+  fixtures contain synthetic text only. Two private ZIPs were also validated
+  together: 3171 activity turns and 6219 messages become 582 linked conversations
+  plus 22 standalone activities whose metadata lists multiple distinct conversation
+  URLs. Ambiguous activities are retained rather than assigned speculatively.
+  Conversation metadata links establish
+  multi-turn grouping; the source does not expose a separate timestamp for the
+  assistant completion, so both messages retain the activity timestamp. It supports `我的活动记录`,
   direct `header-cell` product text, `Prompted` in `content-cell`, and
   `YYYY年M月D日 HH:MM:SS ZONE` dates. Chinese-date `CST` is ambiguous and
   requires `AGENTSVIEW_GEMINI_APPS_TIMEZONE=Asia/Shanghai` (or the actual

@@ -3,6 +3,9 @@ package importer
 import (
 	"context"
 	"errors"
+	"fmt"
+	"strings"
+	"time"
 
 	"go.kenn.io/agentsview/internal/db"
 	"go.kenn.io/agentsview/internal/parser"
@@ -48,6 +51,11 @@ func ImportGeminiApps(
 			result.Session.Machine = resolvedImportMachine(
 				result.Session.Machine, machine,
 			)
+			if strings.Contains(result.Session.ID, "gemini-apps:conversation:") {
+				if err := mergeGeminiAppsStoredTurns(ctx, store, &result); err != nil {
+					return err
+				}
+			}
 			status, err := upsertConversation(
 				ctx, store, result, fts, claudeAIMessages,
 			)
@@ -60,4 +68,23 @@ func ImportGeminiApps(
 	stats.Errors += parseSummary.Errors
 	retErr = err
 	return
+}
+
+// Independent ZIP imports may contain different windows of the same conversation.
+// Preserve already archived turns before the shared replacement write.
+func mergeGeminiAppsStoredTurns(ctx context.Context, store db.Store, result *parser.ParseResult) error {
+	old, err := store.GetAllMessages(ctx, result.Session.ID)
+	if err != nil {
+		return err
+	}
+	var stored []parser.ParsedMessage
+	for _, m := range old {
+		ts, err := time.Parse(time.RFC3339Nano, m.Timestamp)
+		if err != nil {
+			return fmt.Errorf("stored Gemini Apps timestamp: %w", err)
+		}
+		stored = append(stored, parser.ParsedMessage{Role: parser.RoleType(m.Role), Content: m.Content, Timestamp: ts, ContentLength: len(m.Content)})
+	}
+	result.Messages = append(stored, result.Messages...)
+	return parser.NormalizeGeminiAppsConversation(result)
 }
