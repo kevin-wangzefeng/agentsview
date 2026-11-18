@@ -56,6 +56,43 @@ AGENTSVIEW_GEMINI_APPS_TIMEZONE=Asia/Shanghai agentsview import --type gemini-ap
 This setting resolves Chinese-date `CST` records only. It does not change
 existing English-date CST interpretation (US Central) or numeric offsets.
 
+### Gemini webpage JSON (local Octopus build)
+
+The local build also accepts `gemini-exporter-domain` version 1 JSON, exported
+one conversation per file from the Gemini webpage. This is a different format
+from Google Takeout JSON. Pass a single JSON file or the directory containing
+conversation JSON files at its top level:
+
+```sh
+agentsview source import --type gemini-apps /path/to/gemini-unified
+```
+
+The importer preserves conversation titles, message IDs, explicit user/assistant
+roles, millisecond timestamps and original message order. It renders structured
+text, lists, tables, code, math and citations as Markdown. Source-declared export
+quality is retained with `export-quality=complete` or `export-quality=partial`
+labels; this does not independently certify completeness.
+
+IDs use a separate `gemini-apps:json:` namespace derived from the provider
+account ID (falling back to the exporter account ID) and conversation ID.
+Takeout and webpage JSON are not merged automatically. Reimporting an unchanged
+snapshot is skipped. A longer snapshot is accepted only when all previously
+stored message IDs, roles, timestamps and content remain an exact prefix. A
+shorter or divergent export is refused, preserving archived history.
+
+Attachment names/IDs, original URLs, export-relative resource paths and embedded
+document Markdown are retained in messages. Binary resources are not copied
+into the archive, and remote URLs are not downloaded; retain the original
+export directory and its resource subdirectories. This path does not promise
+inline display or permanent availability of remote images.
+
+All input conversations are parsed and validated before session callbacks run.
+Unknown versions, roles or content-node types, inconsistent identities and
+mixed webpage JSON/Takeout HTML directories fail explicitly. Resource
+subdirectories are not scanned as conversations. The new IDs do not remove
+existing Takeout activities: validate in a fresh data directory before a
+separately authorized migration of old Gemini records.
+
 ## Import from the web UI
 
 The web import dialog currently supports Claude.ai and ChatGPT. To import

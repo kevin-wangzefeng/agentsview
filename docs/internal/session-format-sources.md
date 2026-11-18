@@ -2463,6 +2463,32 @@ fixtures retain this field; missing identities remain source-local.
   onto the shared Sync runner; the move was verified with synthetic tests and
   the sanitized captures only.
 
+### Webpage JSON (local Octopus build)
+
+- **Webpage format:** `gemini-exporter-domain`, version 1, with an account record and
+  `conversation.index` / `conversation.detail` keys. One source conversation
+  becomes one session. IDs hash provider-account identity plus conversation ID
+  under `gemini-apps:json:`; email and account display names are not used.
+- **Messages:** Preserve source message IDs, explicit roles, array order and
+  millisecond epoch timestamps. Render the observed paragraph, heading, emphasis,
+  list, table, code, math, quote, link and citation nodes. Unknown node types
+  fail rather than silently discarding text. Empty rows are preserved.
+- **Attachments:** Retain references, source URLs, export-relative resource paths
+  and embedded document Markdown. Binary-resource copying and remote downloads
+  are not implemented; keep the original export bundle.
+- **Completeness:** Store source-declared complete/partial quality as a session
+  label. Refuse shortened snapshots and non-prefix changes on reimport. Do not
+  combine this format automatically with differing Takeout snapshots.
+- **Webpage evidence:** Private webpage export checked on 2026-11-18: 602 conversations,
+  6094 source IDs/messages (3047 user and 3047 assistant), six partial exports.
+  Synthetic fixtures exercise identity, rendering and refusal behavior. Actual
+  temporary-database imports verified every ID, role, timestamp, ordinal and
+  title; repeat imports skipped all 602 conversations.
+- **Usage/cost:** No token counts or model identity are inferred.
+- **Implementation:** `internal/parser/gemini_apps_json.go`, dispatched through
+  the existing `gemini-apps` import path. This does not parse Takeout JSON or
+  change Gemini CLI discovery.
+
 ## Grok Build (`grok`)
 
 - **Account CSV export (observed 2026-11-06):** A user-supplied xAI unified

@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"io"
 	"slices"
+	"strings"
 	"time"
 
 	"go.kenn.io/agentsview/internal/db"
@@ -129,6 +130,9 @@ func claudeAIMessages(
 			ContentLength: m.ContentLength,
 			HasToolUse:    m.HasToolUse,
 			ToolCalls:     claudeAIToolCalls(sessionID, m.ToolCalls),
+		}
+		if strings.Contains(sessionID, "gemini-apps:json:") {
+			msgs[i].SourceUUID = m.SourceUUID
 		}
 	}
 	return msgs

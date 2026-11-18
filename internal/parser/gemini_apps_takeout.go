@@ -41,6 +41,18 @@ type geminiAppsUnsupportedError struct{ err error }
 func (e geminiAppsUnsupportedError) Error() string { return e.err.Error() }
 
 func (p *geminiAppsImportOnlyProvider) ParseGeminiAppsExport(root string, callback func(ParseResult) error) (summary GeminiAppsParseSummary, retErr error) {
+	jsonResults, jsonInput, err := planGeminiJSONExport(root)
+	if err != nil {
+		return summary, err
+	}
+	if jsonInput {
+		for _, r := range jsonResults {
+			if err := callback(r.Result); err != nil {
+				return summary, err
+			}
+		}
+		return summary, nil
+	}
 	paths, err := geminiAppsHTMLPaths(root)
 	if err != nil {
 		return summary, err
