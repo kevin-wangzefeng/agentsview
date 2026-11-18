@@ -1,6 +1,7 @@
 package importer
 
 import (
+	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
@@ -533,4 +534,47 @@ func TestImportGeminiAppsRepairsMergedRoles(t *testing.T) {
 	assert.Zero(t, third.Imported)
 	assert.Zero(t, third.Updated)
 	assert.Equal(t, 1, third.Skipped)
+}
+
+func TestImportGeminiAppsMergesPartialConversationExports(t *testing.T) {
+	for _, reverse := range []bool{false, true} {
+		t.Run(fmt.Sprint(reverse), func(t *testing.T) {
+			d := testDB(t)
+			path := filepath.Join(t.TempDir(), "activity.html")
+			cell := func(day, question, answer string) string {
+				return `<div class="outer-cell"><div class="header-cell">Gemini Apps</div><div class="content-cell">Prompted&nbsp;` + question + `<br>Jan ` + day + `, 2025, 1:00:00 PM UTC<br><p>` + answer + `</p></div><div class="content-cell"><a href="https://gemini.google.com/app/abc123">conversation</a></div></div>`
+			}
+			early, late := cell("1", "first", "one"), cell("2", "second", "two")
+			order := []string{late, early, late}
+			if reverse {
+				order = []string{early, late, early}
+			}
+			for _, fragment := range order {
+				require.NoError(t, os.WriteFile(path, []byte(geminiAppsImportDocument(fragment)), 0o600))
+				stats, err := ImportGeminiApps(t.Context(), d, path, nil)
+				require.NoError(t, err)
+				assert.Zero(t, stats.Errors)
+			}
+			page, err := d.ListSessions(t.Context(), db.SessionFilter{Agent: "gemini-apps"})
+			require.NoError(t, err)
+			require.Len(t, page.Sessions, 1)
+			s := page.Sessions[0]
+			assert.Equal(t, 4, s.MessageCount)
+			assert.Equal(t, 2, s.UserMessageCount)
+			messages, err := d.GetAllMessages(t.Context(), s.ID)
+			require.NoError(t, err)
+			require.Len(t, messages, 4)
+			assert.Equal(t, "first", messages[0].Content)
+			assert.Equal(t, "one", messages[1].Content)
+			assert.Equal(t, "second", messages[2].Content)
+			assert.Equal(t, "two", messages[3].Content)
+			// A changed reply is a conflict, and must preserve the existing transcript.
+			require.NoError(t, os.WriteFile(path, []byte(geminiAppsImportDocument(cell("1", "first", "changed"))), 0o600))
+			_, err = ImportGeminiApps(t.Context(), d, path, nil)
+			require.ErrorContains(t, err, "conflicting")
+			after, err := d.GetAllMessages(t.Context(), s.ID)
+			require.NoError(t, err)
+			assert.Equal(t, messages, after)
+		})
+	}
 }

@@ -36,9 +36,10 @@ chats use the separate opt-in
 3. Create an export and download the `.zip` file.
 
 AgentsView imports `Prompted` activity records and reports Canvas, feedback,
-and unknown activity kinds as skipped. Each prompt becomes a one-turn session,
-with its timestamp resolved using the explicit exported timezone rather than
-your host timezone. If a mixed Takeout archive contains activity from other
+and unknown activity kinds as skipped. Records with a shared Gemini
+conversation URL in Takeout metadata become one multi-turn session. Records
+without a usable link remain separate. The importer uses the exported
+timezone rather than your host timezone. If a mixed Takeout archive contains activity from other
 products, AgentsView ignores those explicitly identified cells. The parser
 supports the observed English and Simplified Chinese renderings, recognized
 named timezones, and complete `GMT±H`, `GMT±HH`, `GMT±H:MM`, and `GMT±HH:MM`
@@ -530,12 +531,12 @@ or a directory containing the extracted export.
 
 Conversation turns are imported as sessions. Providers that emit
 thinking/reasoning blocks or tool usage preserve those message types;
-each Gemini Apps `Prompted` record remains one session. In the observed
+Gemini Apps activities are grouped by their metadata conversation URLs. In the observed
 content-cell layout, the standalone timestamp between two line breaks separates
 the user prompt from the assistant response. Responses become assistant
 messages; absent visible responses do not create empty messages. Older
 header-timestamp layouts retain their single-message behavior. Paragraphs alone
-do not establish roles. Original multi-turn conversations are not regrouped;
+do not establish roles;
 inline code and preformatted text remain text without generated Markdown.
 
 ### ChatGPT images
@@ -653,8 +654,12 @@ Sessions you do not list are imported as usual. Gemini Apps imports do not
 support `--replace`.
 
 For Takeout directories containing both an original HTML and a test copy, import
-only the original HTML file. Directory imports read both copies as separate
-activity records. Reimporting the same file preserves timestamp-based session
-IDs and updates merged messages to separate roles, provided the import namespace
-and source order are unchanged. Validate existing IDs before repairing a live
-archive.
+only the original HTML file. Grouped turns are deduplicated across overlapping
+files and sequential imports. Records lacking a conversation link retain legacy
+activity identity and can still duplicate across copied files. Grouped IDs use a
+new `gemini-apps:conversation:` prefix. Reimporting does not remove old activity
+sessions: use a fresh data directory to validate grouping, then plan a separate
+migration. Conflicting replies for the same timestamp and exact prompt fail
+instead of replacing stored replies; missing replies can be filled by a later
+export. The first chronological prompt supplies the display name; Takeout does
+not supply an authoritative conversation title in this layout.

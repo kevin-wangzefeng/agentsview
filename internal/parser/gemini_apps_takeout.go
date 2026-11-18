@@ -5,6 +5,7 @@ import (
 	"encoding/hex"
 	"errors"
 	"fmt"
+	"net/url"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -24,6 +25,7 @@ type GeminiAppsExportParser interface {
 }
 
 var (
+	geminiAppsConversationIDRE   = regexp.MustCompile(`^[A-Za-z0-9_-]+$`)
 	geminiAppsChineseTimestampRE = regexp.MustCompile(`\d{4}年\d{1,2}月\d{1,2}日\s+\d{1,2}:\d{2}:\d{2}\s+(\S+)`)
 	geminiAppsTimestampRE        = regexp.MustCompile(`(?i)\b(?:Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec)\s+\d{1,2},\s+\d{4},\s+\d{1,2}:\d{2}:\d{2}[\x{00a0}\x{202f} ]*(?:AM|PM)[\x{00a0}\x{202f} ]+(\S+)`)
 	geminiAppsTimestampLikeRE    = regexp.MustCompile(`(?i)(?:\b\d{1,2}\D+\d{4}\b|\b\d{4}\D+\d{1,2}\D+\d{1,2}\b)`)
@@ -76,16 +78,40 @@ func (p *geminiAppsImportOnlyProvider) ParseGeminiAppsExport(root string, callba
 			occurrencesByTimestamp[timestampKey] = occurrence + 1
 			idInput := timestampKey + "\x00" + strconv.Itoa(occurrence)
 			hash := sha256.Sum256([]byte(idInput))
-			result.Session.ID = "gemini-apps:" + hex.EncodeToString(hash[:])
-		}
-	}
-	for _, plan := range plans {
-		for _, result := range plan.results {
-			if err := callback(result); err != nil {
-				return summary, err
+			if result.Session.ID == "" {
+				result.Session.ID = "gemini-apps:" + hex.EncodeToString(hash[:])
 			}
 		}
 	}
+	var results []ParseResult
+	grouped := make(map[string]int)
+	for _, plan := range plans {
+		for _, result := range plan.results {
+			if strings.HasPrefix(result.Session.ID, "gemini-apps:conversation:") {
+				if index, ok := grouped[result.Session.ID]; ok {
+					results[index].Messages = append(results[index].Messages, result.Messages...)
+					continue
+				}
+				grouped[result.Session.ID] = len(results)
+			}
+			results = append(results, result)
+		}
+	}
+	// Finish all grouping and conflict checks before emitting any sessions.
+	for i := range results {
+		if !strings.HasPrefix(results[i].Session.ID, "gemini-apps:conversation:") {
+			continue
+		}
+		if err := NormalizeGeminiAppsConversation(&results[i]); err != nil {
+			return summary, err
+		}
+	}
+	for _, result := range results {
+		if err := callback(result); err != nil {
+			return summary, err
+		}
+	}
+
 	if len(plans) == 0 || countPlannedResults(plans) == 0 {
 		return summary, errors.New("input contains no admissible Prompted records")
 	}
@@ -277,7 +303,106 @@ func planGeminiAppsCell(cell *html.Node) (bool, ParseResult, error) {
 		result.Messages = append(result.Messages, ParsedMessage{Ordinal: 1, Role: RoleAssistant, Content: answer, Timestamp: ts, ContentLength: len(answer)})
 		result.Session.MessageCount = len(result.Messages)
 	}
+	if conversation := geminiAppsConversationURL(cell, content); conversation != "" {
+		hash := sha256.Sum256([]byte(conversation))
+		result.Session.ID = "gemini-apps:conversation:" + hex.EncodeToString(hash[:])
+	}
 	return true, result, nil
+}
+
+// Read links only from Takeout metadata, never from prompt/response content.
+func geminiAppsConversationURL(cell, content *html.Node) string {
+	var found string
+	ambiguous := false
+	var walk func(*html.Node)
+	walk = func(n *html.Node) {
+		if n == content {
+			return
+		}
+		if n.Type == html.ElementNode && n.Data == "a" {
+			u, err := url.Parse(attr(n, "href"))
+			if err == nil && u.Scheme == "https" && u.Host == "gemini.google.com" && u.User == nil {
+				id := strings.TrimPrefix(u.Path, "/app/")
+				if strings.HasPrefix(u.Path, "/app/") && id != "" && !strings.Contains(id, "/") && geminiAppsConversationIDRE.MatchString(id) {
+					canonical := "https://gemini.google.com/app/" + id
+					if found != "" && found != canonical {
+						ambiguous = true
+					}
+					found = canonical
+				}
+			}
+		}
+		for child := n.FirstChild; child != nil; child = child.NextSibling {
+			walk(child)
+		}
+	}
+	walk(cell)
+	if ambiguous {
+		return ""
+	}
+	return found
+}
+
+// NormalizeGeminiAppsConversation combines activity turns chronologically.
+// Timestamp plus exact prompt identifies a turn; contradictory replies fail
+// rather than silently replacing archived content. A missing reply may be filled.
+func NormalizeGeminiAppsConversation(result *ParseResult) error {
+	type turn struct {
+		key      string
+		messages []ParsedMessage
+	}
+	turns := make(map[string]*turn)
+	for i := 0; i < len(result.Messages); {
+		user := result.Messages[i]
+		if user.Role != RoleUser {
+			return errors.New("Gemini Apps conversation turn must begin with user")
+		}
+		messages := []ParsedMessage{user}
+		i++
+		if i < len(result.Messages) && result.Messages[i].Role == RoleAssistant {
+			messages = append(messages, result.Messages[i])
+			i++
+		}
+		key := user.Timestamp.UTC().Format(time.RFC3339Nano) + "\x00" + user.Content
+		if prior, ok := turns[key]; ok {
+			if len(prior.messages) == 2 && len(messages) == 2 && prior.messages[1].Content != messages[1].Content {
+				return errors.New("conflicting Gemini Apps replies for the same timestamp and prompt")
+			}
+			if len(messages) > len(prior.messages) {
+				prior.messages = messages
+			}
+		} else {
+			turns[key] = &turn{key: key, messages: messages}
+		}
+	}
+	ordered := make([]*turn, 0, len(turns))
+	for _, t := range turns {
+		ordered = append(ordered, t)
+	}
+	sort.Slice(ordered, func(i, j int) bool {
+		a, b := ordered[i].messages[0].Timestamp, ordered[j].messages[0].Timestamp
+		if a.Equal(b) {
+			return ordered[i].key < ordered[j].key
+		}
+		return a.Before(b)
+	})
+	result.Messages = nil
+	for _, t := range ordered {
+		for _, m := range t.messages {
+			m.Ordinal = len(result.Messages)
+			result.Messages = append(result.Messages, m)
+		}
+	}
+	if len(result.Messages) == 0 {
+		return errors.New("empty Gemini Apps conversation")
+	}
+	result.Session.FirstMessage = result.Messages[0].Content
+	result.Session.SessionName = result.Session.FirstMessage
+	result.Session.StartedAt = result.Messages[0].Timestamp
+	result.Session.EndedAt = result.Messages[len(result.Messages)-1].Timestamp
+	result.Session.MessageCount = len(result.Messages)
+	result.Session.UserMessageCount = len(ordered)
+	return nil
 }
 
 func geminiAppsContentText(content *html.Node, headerTimestamp string) string {
