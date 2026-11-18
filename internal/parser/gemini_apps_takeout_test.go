@@ -1346,7 +1346,13 @@ func TestGeminiAppsChineseContentLayout(t *testing.T) {
 			require.Len(t, results, 1)
 			assert.Equal(t, 1, summary.Skipped)
 			assert.Zero(t, summary.Errors)
-			assert.Equal(t, "测试问题\n\n测试回答", results[0].Messages[0].Content)
+			require.Len(t, results[0].Messages, 2)
+			assert.Equal(t, "测试问题", results[0].Messages[0].Content)
+			assert.Equal(t, RoleUser, results[0].Messages[0].Role)
+			assert.Equal(t, "测试回答", results[0].Messages[1].Content)
+			assert.Equal(t, RoleAssistant, results[0].Messages[1].Role)
+			assert.Equal(t, 2, results[0].Session.MessageCount)
+			assert.Equal(t, "测试问题", results[0].Session.FirstMessage)
 			assert.Equal(t, tc.want, results[0].Session.StartedAt.UTC().Format(time.RFC3339))
 			assert.Equal(t, results[0].Session.StartedAt, results[0].Messages[0].Timestamp)
 		})
@@ -1370,6 +1376,36 @@ func TestGeminiAppsContentTimestampIsMetadata(t *testing.T) {
 	require.Len(t, results, 1)
 	assert.Equal(t, "2026-10-26T02:03:28Z", results[0].Session.StartedAt.UTC().Format(time.RFC3339))
 	assert.Contains(t, results[0].Messages[0].Content, "2025年1月1日 01:02:03 CST")
-	assert.Contains(t, results[0].Messages[0].Content, "2024年1月1日 01:02:03 CST")
+	require.Len(t, results[0].Messages, 2)
+	assert.Contains(t, results[0].Messages[1].Content, "2024年1月1日 01:02:03 CST")
 	assert.NotContains(t, results[0].Messages[0].Content, "2026年10月26日")
+}
+
+func TestGeminiAppsContentRoleBoundaries(t *testing.T) {
+	for _, tc := range []struct {
+		name, prompt, answer, want string
+		count                      int
+	}{
+		{"multiline", "问题一<br>问题二", "<p>回答一</p><p>回答二</p>", "回答一\n\n回答二", 2},
+		{"no answer", "问题", "<br>", "", 1},
+		{"code", "问题", "<pre>  a\n    b</pre>", "  a\n    b", 2},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			doc := `<!doctype html><html><head><title>我的活动记录</title></head><body><div class="outer-cell"><div class="header-cell">Gemini Apps</div><div class="content-cell">Prompted&nbsp;` + tc.prompt + `<br>2026年10月26日 10:03:28 GMT+8<br>` + tc.answer + `</div><div class="content-cell">unrelated metadata</div></div></body></html>`
+			path := filepath.Join(t.TempDir(), "activity.html")
+			require.NoError(t, os.WriteFile(path, []byte(doc), 0o600))
+			provider, ok := NewProvider(AgentGeminiApps, ProviderConfig{})
+			require.True(t, ok)
+			var result ParseResult
+			_, err := provider.(GeminiAppsExportParser).ParseGeminiAppsExport(path, func(r ParseResult) error { result = r; return nil })
+			require.NoError(t, err)
+			require.Len(t, result.Messages, tc.count)
+			assert.Equal(t, 1, result.Session.UserMessageCount)
+			assert.NotContains(t, result.Session.FirstMessage, "unrelated metadata")
+			if tc.count == 2 {
+				assert.Equal(t, tc.want, result.Messages[1].Content)
+				assert.Equal(t, RoleAssistant, result.Messages[1].Role)
+			}
+		})
+	}
 }
