@@ -52,7 +52,10 @@ var chatGPTDetailGap = 3 * time.Second
 func syncChatGPT(ctx context.Context, store BrowserSyncStore, fetch BrowserFetch, opts BrowserSyncOptions, cb *ImportCallbacks) (stats ImportStats, retErr error) {
 	platform := chatGPTPlatform()
 	seen := make(map[string]struct{})
-	runner := newBrowserSync(store, platform, &stats, opts, cb)
+	runner, err := newBrowserSync(ctx, store, platform, &stats, opts, cb)
+	if err != nil {
+		return stats, err
+	}
 	for _, archived := range []bool{false, true} {
 		for offset := 0; ; {
 			raw, err := fetchBrowser(ctx, platform, fetch, chatGPTRequest(chatGPTListRequest, "", offset, archived))

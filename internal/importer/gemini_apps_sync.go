@@ -143,7 +143,10 @@ func geminiListEntry(raw jsontext.Value) (geminiChat, bool) {
 func syncGeminiApps(ctx context.Context, store BrowserSyncStore, fetch BrowserFetch, opts BrowserSyncOptions, cb *ImportCallbacks) (stats ImportStats, retErr error) {
 	platform := geminiAppsPlatform()
 	seen := make(map[string]struct{})
-	runner := newBrowserSync(store, platform, &stats, opts, cb)
+	runner, err := newBrowserSync(ctx, store, platform, &stats, opts, cb)
+	if err != nil {
+		return stats, err
+	}
 	runner.refused = errGeminiRejected
 	// A page with no chats or a cursor seen before would loop forever. Paging
 	// has no count limit, so a long list still finishes.
