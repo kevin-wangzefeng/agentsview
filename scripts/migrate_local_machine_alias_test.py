@@ -35,8 +35,14 @@ class MigrationTests(unittest.TestCase):
                     parent_session_id TEXT,source_session_id TEXT NOT NULL);
                 CREATE TABLE messages(id INTEGER PRIMARY KEY,session_id TEXT REFERENCES sessions(id),
                     ordinal INTEGER,content TEXT,source_uuid TEXT);
-                CREATE TABLE pinned_messages(id INTEGER PRIMARY KEY,session_id TEXT REFERENCES sessions(id),ordinal INTEGER);
-                CREATE TABLE tool_calls(id INTEGER PRIMARY KEY,session_id TEXT REFERENCES sessions(id),subagent_session_id TEXT);
+                CREATE TABLE pinned_messages(id INTEGER PRIMARY KEY,session_id TEXT REFERENCES sessions(id),
+                    message_id INTEGER NOT NULL REFERENCES messages(id),ordinal INTEGER NOT NULL,note TEXT);
+                CREATE TABLE tool_calls(id INTEGER PRIMARY KEY,session_id TEXT REFERENCES sessions(id),
+                    message_id INTEGER NOT NULL REFERENCES messages(id),tool_use_id TEXT,
+                    call_index INTEGER,subagent_session_id TEXT);
+                CREATE TABLE tool_result_events(id INTEGER PRIMARY KEY,session_id TEXT REFERENCES sessions(id),
+                    tool_call_message_ordinal INTEGER NOT NULL,call_index INTEGER NOT NULL,tool_use_id TEXT,
+                    agent_id TEXT,subagent_session_id TEXT,content TEXT NOT NULL,event_index INTEGER NOT NULL);
                 CREATE TABLE excluded_sessions(id TEXT PRIMARY KEY);
                 CREATE TABLE archive_session_provenance(session_id TEXT REFERENCES sessions(id),native_session_id TEXT);
                 CREATE TABLE future_references(link TEXT REFERENCES sessions(id),note TEXT);
@@ -48,9 +54,11 @@ class MigrationTests(unittest.TestCase):
                 INSERT INTO sessions VALUES('codex:parent','installation-a',NULL,'raw-parent');
                 INSERT INTO sessions VALUES('codex:child','local','codex:parent','codex:parent');
                 INSERT INTO sessions VALUES('server-a~hermes:remote','server-a',NULL,'native-remote');
+                INSERT INTO messages VALUES(78,'codex:parent',5,'tool call','parent-uuid');
                 INSERT INTO messages VALUES(79,'codex:child',98,'original agentsview://sessions/codex%3Aparent?msg=0','uuid');
-                INSERT INTO pinned_messages VALUES(1,'codex:child',98);
-                INSERT INTO tool_calls VALUES(1,'codex:parent','codex:child');
+                INSERT INTO pinned_messages VALUES(1,'codex:child',79,98,'Follow up on the child response.');
+                INSERT INTO tool_calls VALUES(2,'codex:parent',78,'call_wait',0,'codex:child');
+                INSERT INTO tool_result_events VALUES(3,'codex:parent',5,0,'call_wait','child','codex:child','done',0);
                 INSERT INTO excluded_sessions VALUES('codex:missing');
                 INSERT INTO archive_session_provenance VALUES('codex:child','codex:parent');
                 INSERT INTO future_references VALUES('codex:child','retained');
@@ -85,11 +93,19 @@ class MigrationTests(unittest.TestCase):
         report = self.apply()
         self.assertEqual(report["status"], "applied")
         with closing(sqlite3.connect(self.db)) as conn, conn:
-            self.assertEqual(conn.execute("SELECT id,ordinal,content,source_uuid FROM messages").fetchall(),
+            self.assertEqual(conn.execute("SELECT id,ordinal,content,source_uuid FROM messages WHERE id=79").fetchall(),
                              [(79, 98, "original agentsview://sessions/codex%3Aparent?msg=0", "uuid")])
-            self.assertEqual(conn.execute("SELECT session_id FROM messages").fetchone()[0], "laptop-a~codex:child")
+            self.assertEqual(conn.execute("SELECT session_id FROM messages WHERE id=79").fetchone()[0], "laptop-a~codex:child")
             self.assertEqual(conn.execute("SELECT parent_session_id,source_session_id FROM sessions WHERE id='laptop-a~codex:child'").fetchone(),
                              ("laptop-a~codex:parent", "codex:parent"))
+            self.assertEqual(conn.execute("SELECT id,session_id,message_id,ordinal,note FROM pinned_messages").fetchall(),
+                             [(1, "laptop-a~codex:child", 79, 98, "Follow up on the child response.")])
+            self.assertEqual(conn.execute("SELECT id,session_id,message_id,tool_use_id,call_index,subagent_session_id FROM tool_calls").fetchall(),
+                             [(2, "laptop-a~codex:parent", 78, "call_wait", 0, "laptop-a~codex:child")])
+            self.assertEqual(conn.execute("""
+                SELECT id,session_id,tool_call_message_ordinal,call_index,tool_use_id,
+                       agent_id,subagent_session_id,content,event_index FROM tool_result_events
+            """).fetchall(), [(3, "laptop-a~codex:parent", 5, 0, "call_wait", "child", "laptop-a~codex:child", "done", 0)])
             self.assertEqual(conn.execute("SELECT native_session_id FROM archive_session_provenance").fetchone()[0], "codex:parent")
             self.assertEqual(conn.execute("SELECT link FROM future_references").fetchone()[0], "laptop-a~codex:child")
             self.assertEqual(conn.execute("SELECT cursor FROM parser_checkpoint_blobs").fetchone()[0], bytes([0, 1, 2]))
@@ -98,7 +114,7 @@ class MigrationTests(unittest.TestCase):
             self.assertIn("laptop-a~codex%3Achild?msg=98", body)
             self.assertEqual(json.loads(metadata), {"session_ids": ["laptop-a~codex:child"], "native_session_id": "codex:parent"})
             self.assertEqual(conn.execute("SELECT value FROM audit").fetchone()[0], 0)
-            conn.execute("UPDATE messages SET content='new content'")
+            conn.execute("UPDATE messages SET content='new content' WHERE id=79")
             self.assertEqual(conn.execute("SELECT value FROM audit").fetchone()[0], 1)
             self.assertEqual(conn.execute("PRAGMA foreign_key_check").fetchall(), [])
             self.assertNotEqual(conn.execute("SELECT value FROM archive_metadata WHERE key='database_id'").fetchone()[0], "old-generation")
@@ -108,16 +124,26 @@ class MigrationTests(unittest.TestCase):
             self.assertEqual(conn.execute("SELECT doc_key,vec_rowid FROM message_vectors_chunks").fetchone(), ("u:laptop-a~codex%3Achild:uuid", 42))
             self.assertEqual(conn.execute("SELECT vectors FROM message_vectors_v1_vector_chunks00").fetchone()[0], bytes([0, 1, 2, 3, 4]))
         with closing(sqlite3.connect(self.backup / "sessions.db")) as conn, conn:
-            self.assertEqual(conn.execute("SELECT session_id FROM messages").fetchone()[0], "codex:child")
+            self.assertEqual(conn.execute("SELECT session_id FROM messages WHERE id=79").fetchone()[0], "codex:child")
         self.assertTrue((self.backup / "applied-report.json").exists())
         self.assertEqual(migration.migrate(self.config)["id_map"], {})
+
+    def test_version_185_is_refused_without_writes(self):
+        with closing(sqlite3.connect(self.db)) as conn, conn:
+            conn.execute("PRAGMA user_version=185")
+        paths = (self.db, self.vectors, self.config)
+        before = {path: hashlib.sha256(path.read_bytes()).digest() for path in paths}
+        with self.assertRaisesRegex(migration.MigrationError, "Unaudited archive version"):
+            self.apply()
+        self.assertEqual(before, {path: hashlib.sha256(path.read_bytes()).digest() for path in paths})
+        self.assertFalse(self.backup.exists())
 
     def test_vector_failure_rolls_back_archive_and_restores_triggers(self):
         with patch.object(migration, "update_vectors", side_effect=migration.MigrationError("injected failure")):
             with self.assertRaisesRegex(migration.MigrationError, "injected"):
                 self.apply()
         with closing(sqlite3.connect(self.db)) as conn, conn:
-            self.assertEqual(conn.execute("SELECT session_id FROM messages").fetchone()[0], "codex:child")
+            self.assertEqual(conn.execute("SELECT session_id FROM messages WHERE id=79").fetchone()[0], "codex:child")
             self.assertEqual(migration.state(conn, "local_machine_alias"), "")
             self.assertIsNotNone(conn.execute("SELECT name FROM sqlite_master WHERE name='count_update'").fetchone())
         self.assertFalse((self.backup / "applied-report.json").exists())

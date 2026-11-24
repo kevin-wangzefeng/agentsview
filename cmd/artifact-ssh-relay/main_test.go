@@ -1,14 +1,14 @@
 package main
 
 import (
-	"context"
+	"os"
+	"path/filepath"
+	"testing"
+
 	"github.com/gofrs/flock"
 	"github.com/stretchr/testify/require"
 	"go.kenn.io/agentsview/internal/artifact"
 	"go.kenn.io/agentsview/internal/db"
-	"os"
-	"path/filepath"
-	"testing"
 )
 
 func fixture(t *testing.T, alias string) (string, *db.DB) {
@@ -34,47 +34,85 @@ func export(t *testing.T, dir string, d *db.DB, alias string) {
 	require.NoError(t, r.Close())
 }
 func TestOneWayRelayReplayAndIncremental(t *testing.T) {
+	const localID, peerID = "server-b~codex:shared", "laptop-a~codex:shared"
 	a, da := fixture(t, "laptop-a")
 	defer da.Close()
 	b, dbb := fixture(t, "server-b")
-	seed(t, dbb, "server-b~codex:native", "keep native")
+	seed(t, dbb, localID, "keep native")
+	local, err := dbb.GetMessages(t.Context(), localID, 0, 10, true)
+	require.NoError(t, err)
+	require.Len(t, local, 1)
 	require.NoError(t, dbb.Close())
-	seed(t, da, "laptop-a~codex:one", "first")
-	export(t, a, da, "laptop-a")
 	target := filepath.Join(t.TempDir(), "target")
-	as := filepath.Join(a, "relay.json")
-	bs := filepath.Join(b, "relay.json")
-	for iteration := 0; iteration < 2; iteration++ {
-		require.NoError(t, relay(context.Background(), "publish", a, target, as, ""))
-		head, e := os.ReadFile(filepath.Join(target, ".agentsview-journal/head.json"))
-		require.NoError(t, e)
-		for repeat := 0; repeat < 2; repeat++ {
-			require.NoError(t, relay(t.Context(), "receive", b, target, bs, "laptop-a"))
-			after, e := os.ReadFile(filepath.Join(target, ".agentsview-journal/head.json"))
-			require.NoError(t, e)
-			require.Equal(t, string(head), string(after), "receiver must not append to journal")
-		}
-		d, e := db.OpenReadOnly(t.Context(), filepath.Join(b, "sessions.db"))
-		require.NoError(t, e)
-		s, e := d.GetSessionFull(t.Context(), "laptop-a~codex:one")
-		require.NoError(t, e)
-		require.NotNil(t, s)
-		require.Equal(t, "laptop-a", s.Machine)
-		m, e := d.GetMessages(t.Context(), s.ID, 0, 10, true)
-		require.NoError(t, e)
+	publishState := filepath.Join(a, "relay.json")
+	receiveState := filepath.Join(b, "state", "relay.json")
+	journal := filepath.Join(target, ".agentsview-journal/head.json")
+	readMessage := func(d *db.DB, id string) db.Message {
+		t.Helper()
+		m, err := d.GetMessages(t.Context(), id, 0, 10, true)
+		require.NoError(t, err)
 		require.Len(t, m, 1)
 		require.Equal(t, 3, m[0].Ordinal)
-		want := "first"
-		if iteration == 1 {
-			want = "second"
-		}
-		require.Equal(t, want, m[0].Content)
-		native, e := d.GetMessages(t.Context(), "server-b~codex:native", 0, 10, true)
-		require.NoError(t, e)
-		require.Equal(t, "keep native", native[0].Content)
-		require.NoError(t, d.Close())
-		seed(t, da, "laptop-a~codex:one", "second")
+		return m[0]
+	}
+	readReceiver := func(check func(*db.DB)) {
+		t.Helper()
+		d, err := db.OpenReadOnly(t.Context(), filepath.Join(b, "sessions.db"))
+		require.NoError(t, err)
+		defer func() { require.NoError(t, d.Close()) }()
+		check(d)
+	}
+	for iteration, want := range []string{"first", "second"} {
+		seed(t, da, peerID, want)
 		export(t, a, da, "laptop-a")
+		require.NoError(t, relay(t.Context(), "publish", a, target, publishState, ""))
+		head, err := os.ReadFile(journal)
+		require.NoError(t, err)
+		if iteration == 0 {
+			// Loading absent state is allowed, but writing it after the pull fails.
+			err = relay(t.Context(), "receive", b, target, receiveState, "laptop-a")
+			var stateErr *os.PathError
+			require.ErrorAs(t, err, &stateErr)
+			require.ErrorIs(t, stateErr, os.ErrNotExist)
+			require.Equal(t, receiveState+".tmp", stateErr.Path)
+			readReceiver(func(d *db.DB) {
+				pending, _, err := d.ArtifactImportQueueStats(t.Context())
+				require.NoError(t, err)
+				require.Positive(t, pending, "the pull must queue a checkpoint before saving state")
+				notYetImported, err := d.GetSessionFull(t.Context(), peerID)
+				require.NoError(t, err)
+				require.Nil(t, notYetImported)
+			})
+			require.NoError(t, os.Mkdir(filepath.Dir(receiveState), 0o700))
+		}
+		var importedMessageID int64
+		for repeat := 0; repeat < 2; repeat++ {
+			require.NoError(t, relay(t.Context(), "receive", b, target, receiveState, "laptop-a"))
+			require.FileExists(t, receiveState)
+			after, err := os.ReadFile(journal)
+			require.NoError(t, err)
+			require.Equal(t, head, after, "receiver must not append to journal")
+			readReceiver(func(d *db.DB) {
+				s, err := d.GetSessionFull(t.Context(), peerID)
+				require.NoError(t, err)
+				require.NotNil(t, s)
+				require.Equal(t, "laptop-a", s.Machine)
+				got := readMessage(d, peerID)
+				require.Equal(t, want, got.Content)
+				if repeat == 0 {
+					importedMessageID = got.ID
+				} else {
+					require.Equal(t, importedMessageID, got.ID, "replay must retain the imported message row")
+				}
+				require.Equal(t, local[0], readMessage(d, localID))
+				pending, _, err := d.ArtifactImportQueueStats(t.Context())
+				require.NoError(t, err)
+				require.Zero(t, pending)
+				var count int
+				require.NoError(t, d.Reader().QueryRow(t.Context(), "SELECT count(*) FROM sessions").Scan(&count))
+				require.Equal(t, 2, count, "only the qualified local and peer rows should exist")
+			})
+		}
 	}
 }
 func TestReceiverRefusesActiveWriter(t *testing.T) {

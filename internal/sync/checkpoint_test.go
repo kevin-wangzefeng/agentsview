@@ -11,6 +11,9 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 	"go.kenn.io/agentsview/internal/db"
+	"go.kenn.io/agentsview/internal/dbtest"
+	"go.kenn.io/agentsview/internal/parser"
+	"go.kenn.io/agentsview/internal/sync"
 	"go.kenn.io/agentsview/internal/testjsonl"
 )
 
@@ -125,6 +128,130 @@ func TestCodexCheckpointIncrementalResumeAdvancesCheckpoint(t *testing.T) {
 	require.NotNil(t, sess.FileHash)
 	assert.Equal(t, after.Hash, *sess.FileHash,
 		"stored hash must equal the checkpointed full-file hash")
+}
+
+func TestNamespacedCodexCheckpointAndRebuild(t *testing.T) {
+	const (
+		alias      = "local-a"
+		childUUID  = "019eb791-cf7d-75c1-8439-9ed74c122c02"
+		nativeID   = "codex:" + checkpointTestUUID
+		localID    = alias + "~" + nativeID
+		peerID     = "peer-b~" + nativeID
+		localChild = alias + "~codex:" + childUUID
+		spawnCall  = "call_spawn"
+		waitCall   = "call_wait"
+	)
+	ctx := t.Context()
+	d := dbtest.OpenTestDB(t)
+	require.NoError(t, d.ConfigureLocalMachineAlias(ctx, alias))
+	require.NoError(t, d.UpsertSession(ctx, db.Session{
+		ID: peerID, Machine: "peer-b", Agent: "codex", Project: "peer-project",
+		MessageCount: 1, UserMessageCount: 1,
+	}))
+	require.NoError(t, d.ReplaceSessionMessages(ctx, peerID, []db.Message{
+		{SessionID: peerID, Role: "user", Content: "peer prompt", ContentLength: len("peer prompt")},
+	}))
+
+	env := &testEnv{db: d, codexDir: t.TempDir()}
+	initial := checkpointCodexInitial() + testjsonl.JoinJSONL(
+		testjsonl.CodexFunctionCallWithCallIDJSON("spawn_agent", spawnCall, nil, tsEarlyS5),
+	)
+	path := writeCheckpointCodexSession(t, env, initial)
+	env.writeCodexSession(t, filepath.Join("2024", "01", "01"),
+		"rollout-2024-01-01T10-01-00-"+childUUID+".jsonl", testjsonl.JoinJSONL(
+			testjsonl.CodexSubagentSessionMetaJSON(
+				childUUID, checkpointTestUUID, "/tmp/proj", "codex_cli_rs", "2024-01-01T10:01:00Z",
+			),
+			testjsonl.CodexMsgJSON("assistant", "child answer", "2024-01-01T10:01:01Z"),
+		))
+	engine := sync.NewEngine(ctx, d, sync.EngineConfig{
+		AgentDirs: map[parser.AgentType][]string{parser.AgentCodex: {env.codexDir}},
+		Machine:   "local", IDPrefix: alias + "~", DisableFilesystemProjectDiscovery: true,
+	})
+	t.Cleanup(engine.Close)
+	stats := engine.SyncAll(ctx, nil)
+	require.Zero(t, stats.Failed)
+	require.Equal(t, 2, stats.Synced)
+	require.Equal(t, path, engine.FindSourceFile(ctx, localID))
+	require.Empty(t, engine.FindSourceFile(ctx, peerID))
+
+	assertCheckpoint := func(wantOffset int) {
+		t.Helper()
+		checkpoint, ok, err := d.GetParserCheckpoint(ctx, localID)
+		require.NoError(t, err)
+		require.True(t, ok)
+		require.EqualValues(t, wantOffset, checkpoint.Offset)
+	}
+	assertCheckpoint(len(initial))
+
+	appendAndSync := func(content string) {
+		t.Helper()
+		f, err := os.OpenFile(path, os.O_APPEND|os.O_WRONLY, 0o644)
+		require.NoError(t, err)
+		_, writeErr := f.WriteString(content)
+		closeErr := f.Close()
+		require.NoError(t, writeErr)
+		require.NoError(t, closeErr)
+		require.NoError(t, engine.SyncPathsContext(ctx, []string{path}))
+	}
+	lateResult := testjsonl.JoinJSONL(
+		testjsonl.CodexFunctionCallOutputJSON("call_cp", "late output", "2024-01-01T10:00:06Z"),
+	)
+	appendAndSync(lateResult)
+	assertCheckpoint(len(initial) + len(lateResult))
+	sess, err := d.GetSessionFull(ctx, localID)
+	require.NoError(t, err)
+	require.NotNil(t, sess)
+	require.True(t, sess.LastWriteIncremental)
+	msgs := fetchMessages(t, d, localID)
+	require.Len(t, msgs, 3)
+	require.Len(t, msgs[1].ToolCalls, 1)
+	require.Equal(t, "late output", msgs[1].ToolCalls[0].ResultContent)
+
+	// This late activity assigns a child to a previously stored tool call.
+	lineage := testjsonl.JoinJSONL(
+		testjsonl.CodexSubagentActivityJSON(
+			"started", spawnCall, childUUID, "/root/worker", "2024-01-01T10:01:00Z",
+		),
+		testjsonl.CodexFunctionCallWithCallIDJSON(
+			"wait", waitCall, map[string]any{"ids": []string{childUUID}}, "2024-01-01T10:01:02Z",
+		),
+		testjsonl.CodexFunctionCallOutputJSON(
+			waitCall, `{"status":{"`+childUUID+`":{"completed":"child done"}}}`, "2024-01-01T10:01:03Z",
+		),
+	)
+	appendAndSync(lineage)
+	assertCheckpoint(len(initial) + len(lateResult) + len(lineage))
+	assertArchive := func() {
+		t.Helper()
+		assertSessionState(t, d, localID, func(s *db.Session) { assert.True(t, d.IsLocalSession(ctx, *s)) })
+		assertSessionState(t, d, localChild, func(s *db.Session) {
+			require.NotNil(t, s.ParentSessionID)
+			assert.Equal(t, localID, *s.ParentSessionID)
+		})
+		msgs := fetchMessages(t, d, localID)
+		require.Len(t, msgs, 4)
+		for i := 1; i < len(msgs); i++ {
+			require.Len(t, msgs[i].ToolCalls, 1)
+		}
+		assert.Equal(t, "late output", msgs[1].ToolCalls[0].ResultContent)
+		assert.Equal(t, localChild, msgs[2].ToolCalls[0].SubagentSessionID)
+		results := msgs[3].ToolCalls[0].ResultEvents
+		require.Len(t, results, 1)
+		assert.Equal(t, localChild, results[0].SubagentSessionID)
+		assert.Equal(t, "child done", results[0].Content)
+		peer := fetchMessages(t, d, peerID)
+		require.Len(t, peer, 1)
+		assert.Equal(t, "peer prompt", peer[0].Content)
+		var count int
+		require.NoError(t, d.Reader().QueryRow(ctx, "SELECT count(*) FROM sessions").Scan(&count))
+		assert.Equal(t, 3, count, "only the qualified local parent, local child and peer should exist")
+	}
+	assertArchive()
+	stats = engine.ResyncAll(ctx, nil)
+	require.False(t, stats.Aborted, stats.Warnings)
+	require.Zero(t, stats.Failed)
+	assertArchive()
 }
 
 func TestCodexCheckpointTruncationFallsBackToFullParse(t *testing.T) {
