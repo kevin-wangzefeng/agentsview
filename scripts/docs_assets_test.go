@@ -561,6 +561,7 @@ func requireRunnablePython3(t *testing.T) string {
 
 var builtDocsRoutes = func() []string {
 	pages := []string{
+		"local-machine-alias",
 		"quickstart",
 		"changelog",
 		"contributing",
