@@ -971,34 +971,53 @@ describe("SessionBreadcrumb", () => {
     messages.clear();
   });
 
-  it("offers a Codex Desktop deep link for a local terminal-created session", async () => {
-    const component = mount(SessionBreadcrumb, {
-      target: document.body,
-      props: {
-        session: makeSession("codex", {
-          id: "codex:terminal-session-123",
-        }),
-        onBack: () => {},
-      },
-    });
+  it.each([
+    { name: "a qualified local source", prefix: "local-a~", local_source: true, launch: true },
+    { name: "an explicitly foreign source", prefix: "", local_source: false, launch: false },
+    { name: "a legacy unqualified source", prefix: "", local_source: undefined, launch: true },
+    {
+      name: "a legacy qualified source",
+      prefix: "peer-b~",
+      local_source: undefined,
+      launch: false,
+    },
+  ])(
+    "uses the recorded source to control Codex launch for $name",
+    async ({ prefix, local_source, launch }) => {
+      const component = mount(SessionBreadcrumb, {
+        target: document.body,
+        props: {
+          session: makeSession("codex", {
+            id: `${prefix}codex:terminal-session-123`,
+            ...(local_source === undefined ? {} : { local_source }),
+          }),
+          onBack: () => {},
+        },
+      });
 
-    await tick();
-    document.querySelector<HTMLButtonElement>(".resume-btn")?.click();
-    await tick();
+      await tick();
+      document.querySelector<HTMLButtonElement>(".resume-btn")?.click();
+      await tick();
 
-    const link = document.querySelector<HTMLAnchorElement>('[data-testid="codex-desktop-link"]');
-    expect(link).toBeTruthy();
-    expect(link?.getAttribute("href")).toBe("codex://threads/terminal-session-123");
-    expect(link?.textContent).toContain("Codex Desktop");
+      const link = document.querySelector<HTMLAnchorElement>('[data-testid="codex-desktop-link"]');
+      const menuLabels = Array.from(document.querySelectorAll(".open-menu-name")).map((node) =>
+        node.textContent?.trim(),
+      );
+      expect(menuLabels).toContain("Copy command");
+      if (launch) {
+        expect(menuLabels).toContain("Default terminal");
+        expect(link?.getAttribute("href")).toBe("codex://threads/terminal-session-123");
+        expect(link?.textContent).toContain("Codex Desktop");
+        const codexMenuIndex = menuLabels.findIndex((label) => label?.includes("Codex Desktop"));
+        expect(codexMenuIndex).toBeLessThan(menuLabels.indexOf("Copy command"));
+      } else {
+        expect(menuLabels).not.toContain("Default terminal");
+        expect(link).toBeNull();
+      }
 
-    const menuLabels = Array.from(document.querySelectorAll(".open-menu-name")).map((node) =>
-      node.textContent?.trim(),
-    );
-    const codexMenuIndex = menuLabels.findIndex((label) => label?.includes("Codex Desktop"));
-    expect(codexMenuIndex).toBeLessThan(menuLabels.indexOf("Copy command"));
-
-    await unmount(component);
-  });
+      await unmount(component);
+    },
+  );
 
   it("shows the transcript controls beside the title only on wide screens", async () => {
     ui.isMobileViewport = false;
