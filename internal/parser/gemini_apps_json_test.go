@@ -36,6 +36,8 @@ func TestGeminiJSONIdentityAndMessages(t *testing.T) {
 	require.NoError(t, err)
 	assert.True(t, strings.HasPrefix(r.Session.ID, "gemini-apps:json:"))
 	assert.Equal(t, "A real conversation title", r.Session.SessionName)
+	assert.Equal(t, "gemini-exporter-domain/v1", r.Session.SourceVersion)
+	assert.Equal(t, "complete", r.Session.ExportQuality)
 	require.Len(t, r.Messages, 2)
 	assert.Equal(t, "question", r.Session.FirstMessage)
 	assert.Equal(t, "answer", r.Messages[1].Content)
