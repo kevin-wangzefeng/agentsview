@@ -78,7 +78,10 @@ func grokListChat(item jsontext.Value) (grokChat, bool) {
 func syncGrokWeb(ctx context.Context, store BrowserSyncStore, fetch BrowserFetch, opts BrowserSyncOptions, cb *ImportCallbacks) (stats ImportStats, retErr error) {
 	platform := grokWebPlatform()
 	seen := make(map[string]struct{})
-	runner := newBrowserSync(store, platform, &stats, opts, cb)
+	runner, err := newBrowserSync(ctx, store, platform, &stats, opts, cb)
+	if err != nil {
+		return stats, err
+	}
 	// A page token seen before would loop forever. Paging has no count
 	// limit, so a long list still finishes.
 	token, tokens := "", map[string]struct{}{}

@@ -68,7 +68,10 @@ func paceChatGPTDetails(fetch BrowserFetch, gap time.Duration) BrowserFetch {
 // syncChatGPT appends new turns and replaces edited conversation branches.
 func syncChatGPT(ctx context.Context, store BrowserSyncStore, fetch BrowserFetch, opts BrowserSyncOptions, cb *ImportCallbacks) (stats ImportStats, retErr error) {
 	platform := chatGPTPlatform()
-	runner := newBrowserSync(store, platform, &stats, opts, cb)
+	runner, err := newBrowserSync(ctx, store, platform, &stats, opts, cb)
+	if err != nil {
+		return stats, err
+	}
 	fetchDetail := paceChatGPTDetails(fetch, chatGPTDetailGap)
 	syncOne := func(id string, updatedAt time.Time) error {
 		sessionID := "chatgpt:" + id

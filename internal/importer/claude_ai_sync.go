@@ -80,7 +80,10 @@ func syncClaudeAI(ctx context.Context, store BrowserSyncStore, fetch BrowserFetc
 		return stats, errors.New("claude organizations must be an array")
 	}
 
-	runner := newBrowserSync(store, platform, &stats, opts, cb)
+	runner, err := newBrowserSync(ctx, store, platform, &stats, opts, cb)
+	if err != nil {
+		return stats, err
+	}
 	for _, org := range organizations {
 		if !slices.Contains(org.Capabilities, "chat") || (len(orgs) > 0 && !slices.Contains(orgs, strings.ToLower(org.UUID))) {
 			continue

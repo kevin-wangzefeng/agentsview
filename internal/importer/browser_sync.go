@@ -260,6 +260,7 @@ type browserSync struct {
 	cb       *ImportCallbacks
 	machine  string
 	failures int
+	namespace importNamespace
 	// refused marks a conversation the service declined to return. It counts
 	// as that conversation's failure and does not end the run.
 	refused error
@@ -269,8 +270,12 @@ type browserSync struct {
 	formatErr error
 }
 
-func newBrowserSync(store BrowserSyncStore, platform BrowserPlatform, stats *ImportStats, opts BrowserSyncOptions, cb *ImportCallbacks) *browserSync {
-	return &browserSync{store: store, agent: platform.Agent, stats: stats, cb: cb, machine: opts.Machine}
+func newBrowserSync(ctx context.Context, store BrowserSyncStore, platform BrowserPlatform, stats *ImportStats, opts BrowserSyncOptions, cb *ImportCallbacks) (*browserSync, error) {
+	namespace, err := readImportNamespace(ctx, store)
+	if err != nil {
+		return nil, err
+	}
+	return &browserSync{store: store, agent: platform.Agent, stats: stats, cb: cb, machine: opts.Machine, namespace: namespace}, nil
 }
 
 type browserConversation struct {
@@ -292,7 +297,10 @@ func stops(err error) bool {
 	return errors.Is(err, ErrBrowserAuthRequired) || httpErr != nil && httpErr.rateLimited
 }
 
-func (s *browserSync) conversation(ctx context.Context, id string, chat browserConversation) (retErr error) {
+func (s *browserSync) conversation(ctx context.Context, nativeID string, chat browserConversation) (retErr error) {
+	// Adapters fetch and validate native IDs. All archive reads, writes and
+	// refusal reports use the same qualified key.
+	id := s.namespace.sessionID(nativeID)
 	defer func() {
 		s.cb.progress(*s.stats)
 		if retErr == nil && ctx.Err() != nil {
@@ -347,6 +355,9 @@ func (s *browserSync) conversation(ctx context.Context, id string, chat browserC
 	var detailErr error
 	write := func() error {
 		result, err := chat.parse(detail)
+		if err == nil && result.Session.ID != "" && result.Session.ID != nativeID {
+			err = fmt.Errorf("%s returned a different conversation", s.agent)
+		}
 		if errors.Is(err, ErrBrowserFormat) {
 			s.formatErr = err
 		}
@@ -370,7 +381,9 @@ func (s *browserSync) conversation(ctx context.Context, id string, chat browserC
 			detailErr = err
 			return nil
 		}
-		result.Session.Machine = resolvedImportMachine(result.Session.Machine, []string{s.machine})
+		archiveResult := result
+		s.namespace.apply(&archiveResult)
+		archiveResult.Session.Machine = resolvedImportMachine(archiveResult.Session.Machine, []string{s.machine})
 		// Read the title baseline inside the serialized write, so a title an
 		// archive import changed during the fetch still counts as an update.
 		before, err := s.store.GetSessionFull(ctx, id)
@@ -379,7 +392,7 @@ func (s *browserSync) conversation(ctx context.Context, id string, chat browserC
 			detailErr = err
 			return nil
 		}
-		status, err := chat.write(ctx, s.store, result)
+		status, err := chat.write(ctx, s.store, archiveResult)
 		if errors.Is(err, db.ErrSessionTrashed) {
 			s.stats.record(id, importSkipped, nil)
 			return nil
