@@ -1525,6 +1525,135 @@ func TestSyncAllCodexS3DuplicatePreferenceAcrossRoots(t *testing.T) {
 	}
 }
 
+func TestNamespacedCodexS3PreservesPeerReferences(t *testing.T) {
+	const (
+		alias     = "local-a"
+		root      = "s3://bucket/peer-b/raw/codex"
+		parentURI = root + "/2026/09/01/" + compressedRolloutPlain
+		childUUID = "019eb791-cf7d-75c1-8439-9ed74c122b06"
+		childURI  = root + "/2026/09/01/rollout-2026-09-01T10-01-00-" + childUUID + ".jsonl"
+		localID   = alias + "~" + compressedRolloutSession
+		peerID    = "peer-b~" + compressedRolloutSession
+		peerChild = "peer-b~codex:" + childUUID
+		spawnCall = "call_spawn"
+		waitCall  = "call_wait"
+	)
+	objects := map[string]string{
+		parentURI: compressedRolloutContent(
+			codexUserEntryJSON("2026-09-01T10:00:01Z", "peer prompt"),
+			testjsonl.CodexFunctionCallWithCallIDJSON(
+				"spawn_agent", spawnCall, nil, "2026-09-01T10:00:02Z",
+			),
+			testjsonl.CodexSubagentActivityJSON(
+				"started", spawnCall, childUUID, "/root/worker", "2026-09-01T10:01:00Z",
+			),
+			testjsonl.CodexFunctionCallWithCallIDJSON(
+				"wait", waitCall, map[string]any{"ids": []string{childUUID}}, "2026-09-01T10:01:02Z",
+			),
+			testjsonl.CodexFunctionCallOutputJSON(
+				waitCall, `{"status":{"`+childUUID+`":{"completed":"peer child done"}}}`, "2026-09-01T10:01:03Z",
+			),
+		),
+		childURI: testjsonl.JoinJSONL(
+			testjsonl.CodexSubagentSessionMetaJSON(
+				childUUID, compressedRolloutThread, "/work/project", "codex_cli_rs", "2026-09-01T10:01:00Z",
+			),
+			codexAssistantEntryJSON("2026-09-01T10:01:01Z", "peer child done"),
+		),
+	}
+	mtime := time.Date(2026, 9, 1, 10, 2, 0, 0, time.UTC)
+	oldFetch, oldStat, oldFindParent := fetchS3Object, statS3Object, findCodexS3ParentSessionObjects
+	t.Cleanup(func() {
+		fetchS3Object, statS3Object, findCodexS3ParentSessionObjects = oldFetch, oldStat, oldFindParent
+	})
+	fetchS3Object = func(uri string) (io.ReadCloser, error) {
+		content, ok := objects[uri]
+		if !ok {
+			return nil, missingS3ObjectError()
+		}
+		return io.NopCloser(strings.NewReader(content)), nil
+	}
+	statS3Object = func(uri string) (parser.S3Object, error) {
+		content, ok := objects[uri]
+		if !ok {
+			return parser.S3Object{}, missingS3ObjectError()
+		}
+		return parser.S3Object{URI: uri, Size: int64(len(content)), LastModified: mtime}, nil
+	}
+	findCodexS3ParentSessionObjects = func(_, _, _ string) []parser.S3Object {
+		return nil
+	}
+
+	for _, tc := range []struct {
+		name      string
+		threshold int64
+	}{
+		{name: "ordinary", threshold: 1 << 20},
+		{name: "staged", threshold: 1},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			ctx := t.Context()
+			d := openTestDB(t)
+			require.NoError(t, d.ConfigureLocalMachineAlias(ctx, alias))
+			require.NoError(t, d.UpsertSession(ctx, db.Session{
+				ID: localID, Machine: "local", Agent: "codex", Project: "local-project",
+				MessageCount: 1, UserMessageCount: 1,
+			}))
+			require.NoError(t, d.ReplaceSessionMessages(ctx, localID, []db.Message{
+				{SessionID: localID, Role: "user", Content: "local prompt", ContentLength: len("local prompt")},
+			}))
+			def, ok := parser.AgentByType(parser.AgentCodex)
+			require.True(t, ok)
+			provider := &processFixtureProvider{Def: def, Caps: parser.Capabilities{
+				Source: parser.SourceCapabilities{DiscoverSources: parser.CapabilitySupported},
+			}}
+			for _, uri := range []string{parentURI, childURI} {
+				provider.discovered = append(provider.discovered, parser.SourceRef{
+					Provider: parser.AgentCodex, Key: uri, DisplayPath: uri,
+					ConfiguredRoot: root, FingerprintKey: uri,
+					Opaque: parser.S3DiscoveredSource{
+						URI: uri, Machine: "peer-b", Size: int64(len(objects[uri])), MtimeNS: mtime.UnixNano(),
+					},
+				})
+			}
+			engine := NewEngine(ctx, d, EngineConfig{
+				AgentDirs: map[parser.AgentType][]string{parser.AgentCodex: {root}},
+				Machine:   "local", IDPrefix: alias + "~", DisableFilesystemProjectDiscovery: true,
+				ProviderFactories:        []parser.ProviderFactory{processFixtureFactory{provider: provider}},
+				StagedCodexParseMinBytes: tc.threshold,
+				CodexStagingDir:          t.TempDir(),
+			})
+			t.Cleanup(engine.Close)
+			stats := engine.SyncAll(ctx, nil)
+			require.Zero(t, stats.Failed)
+			require.Equal(t, 2, stats.Synced)
+			assert.Equal(t, []string{"local prompt"}, compressedRolloutTexts(t, d, localID))
+			assert.Equal(t, parentURI, d.GetSessionFilePath(ctx, peerID))
+			assert.Equal(t, childURI, d.GetSessionFilePath(ctx, peerChild))
+			child, err := d.GetSession(ctx, peerChild)
+			require.NoError(t, err)
+			require.NotNil(t, child)
+			assert.Equal(t, "peer-b", child.Machine)
+			require.NotNil(t, child.ParentSessionID)
+			assert.Equal(t, peerID, *child.ParentSessionID)
+			msgs, err := d.GetAllMessages(ctx, peerID)
+			require.NoError(t, err)
+			require.Len(t, msgs, 3)
+			assert.Equal(t, "peer prompt", msgs[0].Content)
+			require.Len(t, msgs[1].ToolCalls, 1)
+			assert.Equal(t, peerChild, msgs[1].ToolCalls[0].SubagentSessionID)
+			require.Len(t, msgs[2].ToolCalls, 1)
+			results := msgs[2].ToolCalls[0].ResultEvents
+			require.Len(t, results, 1)
+			assert.Equal(t, peerChild, results[0].SubagentSessionID)
+			assert.Equal(t, childUUID, results[0].AgentID)
+			var count int
+			require.NoError(t, d.Reader().QueryRow(ctx, "SELECT count(*) FROM sessions").Scan(&count))
+			assert.Equal(t, 3, count)
+		})
+	}
+}
+
 func TestSyncS3MachineFromRootUsesRawAgentLayout(t *testing.T) {
 	t.Parallel()
 	assert.Equal(t,
