@@ -129,6 +129,17 @@ for project facts, setup, and commands.
   `roborev-fix` or `roborev-design-review-branch`) unless the user asks for
   it. Other `roborev` commands may be used when they fit the task.
 
+## Private Fork Versioning
+
+- Use `v<upstream-version>-octopus.<revision>` for private release tags.
+- The Octopus revision tracks private feature scope independently of the
+  upstream baseline. Keep it when rebasing to a newer upstream release; do not
+  reset it to 1. Advance it when the private feature scope advances.
+- For example, rebasing `v0.47.0-octopus.3` to upstream `v0.48.0` without adding
+  private features produces `v0.48.0-octopus.3`.
+- Keep the Git tag, embedded CLI version, desktop bundle version, deployment
+  paths, and build manifests consistent with that release.
+
 ## Git and Pull Requests
 
 1. Check branch state before editing; do not create or switch branches without
