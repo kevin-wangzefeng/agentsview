@@ -16,6 +16,9 @@ func derefString(s *string) string {
 }
 
 func (e *Engine) applyIDPrefixToSessionIDs(ids []string) []string {
+	if e.idPrefix == "" || len(ids) == 0 {
+		return ids
+	}
 	result := make([]string, len(ids))
 	for i, id := range ids {
 		result[i] = e.prefixedSessionID(id)
@@ -53,7 +56,7 @@ func (e *Engine) applyRemoteRewritesContext(
 		p := e.prefixedSessionID(*s.ParserParentSessionID)
 		s.ParserParentSessionID = &p
 	}
-	s.LaunchedRuns = applyIDPrefixToIDs(e.idPrefix, s.LaunchedRuns)
+	s.LaunchedRuns = e.applyIDPrefixToSessionIDs(s.LaunchedRuns)
 	for i := range msgs {
 		if err := ctx.Err(); err != nil {
 			return err

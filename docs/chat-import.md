@@ -53,8 +53,10 @@ timezone explicitly; for China Standard Time use:
 AGENTSVIEW_GEMINI_APPS_TIMEZONE=Asia/Shanghai agentsview import --type gemini-apps 我的活动.html
 ```
 
-This setting resolves Chinese-date `CST` records only. It does not change
-existing English-date CST interpretation (US Central) or numeric offsets.
+This setting resolves Chinese-date `CST` records. For English dates in the
+content-cell layout, AgentsView can resolve named zones using `TZ`, such as
+`TZ=Asia/Kolkata` for `IST`. Legacy header timestamps retain their fixed
+zone interpretation. Numeric GMT offsets remain explicit in both layouts.
 
 ### Gemini webpage JSON (local Octopus build)
 

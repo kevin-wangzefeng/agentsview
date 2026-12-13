@@ -31,6 +31,28 @@ var (
 	geminiAppsTimestampLikeRE    = regexp.MustCompile(`(?i)(?:\b\d{1,2}\D+\d{4}\b|\b\d{4}\D+\d{1,2}\D+\d{1,2}\b)`)
 )
 
+const geminiAppsTimestampPattern = `(?:Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec)\s+\d{1,2},\s+\d{4},\s+\d{1,2}:\d{2}:\d{2}[\x{00a0}\x{202f} ]*(?:AM|PM)[\x{00a0}\x{202f} ]+(\S+)`
+
+var (
+	// geminiAppsTimestampLineRE matches the line Takeout writes between the
+	// prompt and the response.
+	geminiAppsTimestampLineRE = regexp.MustCompile(`(?i)^` + geminiAppsTimestampPattern + `$`)
+	// geminiAppsBodyTimestampLikeRE recognizes a date-and-clock line in a
+	// rendering this parser does not support, such as another locale.
+	geminiAppsBodyTimestampLikeRE = regexp.MustCompile(`(?i)^.{0,40}(?:\b\d{1,2}\D+\d{4}\b|\b\d{4}\D+\d{1,2}\D+\d{1,2}\b).{0,10}\b\d{1,2}[:.]\d{2}[:.]\d{2}\b.{0,20}$`)
+)
+
+func geminiAppsBodyTimestamp(line string) []string {
+	if match := geminiAppsTimestampLineRE.FindStringSubmatch(line); match != nil {
+		return match
+	}
+	match := geminiAppsChineseTimestampRE.FindStringSubmatch(line)
+	if match != nil && match[0] == line {
+		return match
+	}
+	return nil
+}
+
 type geminiAppsFilePlan struct {
 	results         []ParseResult
 	skipped, errors int
@@ -53,6 +75,10 @@ func (p *geminiAppsImportOnlyProvider) ParseGeminiAppsExport(root string, callba
 		}
 		return summary, nil
 	}
+	return parseGeminiAppsExport(root, time.Local, callback)
+}
+
+func parseGeminiAppsExport(root string, host *time.Location, callback func(ParseResult) error) (summary GeminiAppsParseSummary, retErr error) {
 	paths, err := geminiAppsHTMLPaths(root)
 	if err != nil {
 		return summary, err
@@ -64,7 +90,7 @@ func (p *geminiAppsImportOnlyProvider) ParseGeminiAppsExport(root string, callba
 	plans := make([]geminiAppsFilePlan, 0, len(paths))
 	admitted := false
 	for _, path := range paths {
-		plan, ok, err := planGeminiAppsFile(path)
+		plan, ok, err := planGeminiAppsFile(path, host)
 		if err != nil {
 			return summary, err
 		}
@@ -138,7 +164,7 @@ func countPlannedResults(plans []geminiAppsFilePlan) int {
 	return n
 }
 
-func planGeminiAppsFile(path string) (geminiAppsFilePlan, bool, error) {
+func planGeminiAppsFile(path string, host *time.Location) (geminiAppsFilePlan, bool, error) {
 	file, err := os.Open(path)
 	if err != nil {
 		return geminiAppsFilePlan{}, false, fmt.Errorf("reading Takeout HTML: %w", err)
@@ -172,7 +198,7 @@ func planGeminiAppsFile(path string) (geminiAppsFilePlan, bool, error) {
 		return geminiAppsFilePlan{}, false, errors.New("unsupported localized or changed Gemini Apps Takeout format")
 	}
 	for _, cell := range geminiCells {
-		admittedCell, result, err := planGeminiAppsCell(cell)
+		admittedCell, result, err := planGeminiAppsCell(cell, host)
 		if !admittedCell {
 			continue
 		}
@@ -228,47 +254,18 @@ func geminiAppsOuterCells(doc *html.Node) []*html.Node {
 	return cells
 }
 
-func planGeminiAppsCell(cell *html.Node) (bool, ParseResult, error) {
+func planGeminiAppsCell(cell *html.Node, host *time.Location) (bool, ParseResult, error) {
 	header := firstDescendantClass(cell, "header-cell")
 	if header == nil {
 		return false, ParseResult{}, nil
 	}
-	content := firstDescendantClass(cell, "content-cell")
-	contentLayout := strings.EqualFold(normalizeMetadata(geminiAppsText(header, false)), "Gemini Apps")
-	if contentLayout && content == nil {
-		return true, ParseResult{}, errors.New("activity record has no content cell")
+	if strings.EqualFold(normalizeMetadata(geminiAppsText(header, false)), "Gemini Apps") {
+		return planGeminiAppsBodyCell(cell, host)
 	}
-	label := geminiAppsActivityLabel(header)
-	if contentLayout {
-		text := normalizeMetadata(geminiAppsText(content, false))
-		label = ""
-		if strings.HasPrefix(text, "Prompted ") {
-			label = "prompted"
-		}
-	}
-	if label != "prompted" {
+	if geminiAppsActivityLabel(header) != "prompted" {
 		return true, ParseResult{}, nil
 	}
-	var timestampNode *html.Node
 	headerText := normalizeMetadata(geminiAppsText(header, false))
-	if contentLayout {
-		// Metadata is a separate direct child. Do not mistake a date in the
-		// prompt or response for the activity timestamp.
-		headerText = ""
-		for child := content.FirstChild; child != nil; child = child.NextSibling {
-			text := normalizeMetadata(geminiAppsVisibleText(child))
-			for _, re := range []*regexp.Regexp{geminiAppsTimestampRE, geminiAppsChineseTimestampRE} {
-				if match := re.FindString(text); match != "" && match == text {
-					headerText = text
-					timestampNode = child
-					break
-				}
-			}
-			if headerText != "" {
-				break
-			}
-		}
-	}
 	match := geminiAppsTimestampRE.FindStringSubmatch(headerText)
 	if match == nil {
 		match = geminiAppsChineseTimestampRE.FindStringSubmatch(headerText)
@@ -283,43 +280,187 @@ func planGeminiAppsCell(cell *html.Node) (bool, ParseResult, error) {
 	if err != nil {
 		return true, ParseResult{}, geminiAppsUnsupportedError{err}
 	}
+	content := geminiAppsBodyCell(cell)
 	if content == nil {
 		return true, ParseResult{}, errors.New("prompted activity record has no content cell")
 	}
 	payload := geminiAppsContentText(content, match[0])
-	var answer string
-	if contentLayout {
-		// Only split the observed Takeout layout at its timestamp boundary.
-		// Paragraphs and wording inside a response do not establish roles.
-		if timestampNode == nil || timestampNode.Type != html.TextNode ||
-			timestampNode.PrevSibling == nil || timestampNode.PrevSibling.Data != "br" ||
-			timestampNode.NextSibling == nil || timestampNode.NextSibling.Data != "br" {
-			return true, ParseResult{}, geminiAppsUnsupportedError{errors.New("unsupported Gemini Apps prompt/response boundary")}
-		}
-		var promptText, answerText strings.Builder
-		for child := content.FirstChild; child != timestampNode; child = child.NextSibling {
-			promptText.WriteString(geminiAppsVisibleTextInContext(child, false))
-		}
-		for child := timestampNode.NextSibling.NextSibling; child != nil; child = child.NextSibling {
-			answerText.WriteString(geminiAppsVisibleTextInContext(child, false))
-		}
-		payload = strings.TrimSpace(strings.TrimPrefix(normalizeGeminiAppsContentText(promptText.String()), "Prompted"))
-		answer = normalizeGeminiAppsContentText(answerText.String())
-	}
 	if payload == "" {
 		return true, ParseResult{}, errors.New("prompted activity record has no prompt")
 	}
 	result := ParseResult{Session: ParsedSession{Project: "gemini.google.com", Machine: "local", Agent: AgentGeminiApps, FirstMessage: payload, SessionName: payload, StartedAt: ts, EndedAt: ts, MessageCount: 1, UserMessageCount: 1}}
 	result.Messages = []ParsedMessage{{Ordinal: 0, Role: RoleUser, Content: payload, Timestamp: ts, ContentLength: len(payload)}}
-	if answer != "" {
-		result.Messages = append(result.Messages, ParsedMessage{Ordinal: 1, Role: RoleAssistant, Content: answer, Timestamp: ts, ContentLength: len(answer)})
-		result.Session.MessageCount = len(result.Messages)
+	if conversation := geminiAppsConversationURL(cell, content); conversation != "" {
+		hash := sha256.Sum256([]byte(conversation))
+		result.Session.ID = "gemini-apps:conversation:" + hex.EncodeToString(hash[:])
+	}
+	return true, result, nil
+}
+
+func planGeminiAppsBodyCell(cell *html.Node, host *time.Location) (bool, ParseResult, error) {
+	content := geminiAppsBodyCell(cell)
+	if content == nil {
+		return true, ParseResult{}, errors.New("activity record has no content cell")
+	}
+	children := make([]*html.Node, 0)
+	for child := content.FirstChild; child != nil; child = child.NextSibling {
+		children = append(children, child)
+	}
+	if len(children) == 0 {
+		return true, ParseResult{}, nil
+	}
+	lines := geminiAppsLines(children)
+	if len(lines) == 0 || !geminiAppsIsPrompted(geminiAppsRender(children[lines[0][0]:lines[0][1]])) {
+		return true, ParseResult{}, nil
+	}
+
+	// A prompt can contain a line that looks exactly like the timestamp.
+	// Nothing in the markup tells the two apart, so a record with more than
+	// one candidate is counted as an error instead of guessing.
+	stampLine := -1
+	var stampText, stampZone string
+	texts := make([]string, len(lines))
+	for i, line := range lines {
+		texts[i] = normalizeMetadata(geminiAppsRender(children[line[0]:line[1]]))
+		if i == 0 {
+			continue
+		}
+		if m := geminiAppsBodyTimestamp(texts[i]); len(m) >= 2 {
+			if stampLine >= 0 {
+				return true, ParseResult{}, errors.New("prompted activity record has more than one timestamp line")
+			}
+			stampLine, stampText, stampZone = i, m[0], m[1]
+		}
+	}
+	if stampLine < 0 {
+		// Look for another rendering only when no supported timestamp exists,
+		// so dates the user typed in a prompt cannot abort the import.
+		for _, text := range texts[1:] {
+			if geminiAppsBodyTimestampLikeRE.MatchString(text) {
+				return true, ParseResult{}, geminiAppsUnsupportedError{fmt.Errorf("unsupported Gemini Apps timestamp %q", text)}
+			}
+		}
+		return true, ParseResult{}, errors.New("prompted activity record has no timestamp line")
+	}
+	ts, err := parseGeminiAppsBodyTimestamp(stampText, stampZone, host)
+	if err != nil {
+		return true, ParseResult{}, geminiAppsUnsupportedError{err}
+	}
+
+	prompt := geminiAppsPromptText(children[:lines[stampLine][0]])
+	if prompt == "" {
+		return true, ParseResult{}, errors.New("prompted activity record has no prompt")
+	}
+	response := normalizeGeminiAppsContentText(geminiAppsRender(children[lines[stampLine][1]:]))
+
+	messages := []ParsedMessage{{Ordinal: 0, Role: RoleUser, Content: prompt, Timestamp: ts, ContentLength: len(prompt)}}
+	if response != "" {
+		messages = append(messages, ParsedMessage{Ordinal: 1, Role: RoleAssistant, Content: response, Timestamp: ts, ContentLength: len(response)})
+	}
+	result := ParseResult{
+		Session: ParsedSession{
+			Project: "gemini.google.com", Machine: "local", Agent: AgentGeminiApps,
+			FirstMessage: prompt, SessionName: prompt, StartedAt: ts, EndedAt: ts,
+			MessageCount: len(messages), UserMessageCount: 1,
+		},
+		Messages: messages,
 	}
 	if conversation := geminiAppsConversationURL(cell, content); conversation != "" {
 		hash := sha256.Sum256([]byte(conversation))
 		result.Session.ID = "gemini-apps:conversation:" + hex.EncodeToString(hash[:])
 	}
 	return true, result, nil
+}
+
+// geminiAppsBodyCell returns the content cell that holds the activity text.
+// Takeout also writes an empty right-aligned cell and a caption cell that
+// lists products and details.
+func geminiAppsBodyCell(cell *html.Node) *html.Node {
+	var found *html.Node
+	var walk func(*html.Node)
+	walk = func(n *html.Node) {
+		if found != nil {
+			return
+		}
+		if n.Type == html.ElementNode && hasClass(n, "content-cell") &&
+			!hasClass(n, "mdl-typography--text-right") && !hasClass(n, "mdl-typography--caption") {
+			found = n
+			return
+		}
+		for child := n.FirstChild; child != nil; child = child.NextSibling {
+			walk(child)
+		}
+	}
+	walk(cell)
+	return found
+}
+
+// geminiAppsLines splits direct children at <br> elements into [start, end)
+// index ranges, dropping lines with no visible text.
+func geminiAppsLines(children []*html.Node) [][2]int {
+	var lines [][2]int
+	start := 0
+	flush := func(end int) {
+		if strings.TrimSpace(normalizeMetadata(geminiAppsRender(children[start:end]))) != "" {
+			lines = append(lines, [2]int{start, end})
+		}
+	}
+	for i, child := range children {
+		if child.Type == html.ElementNode && strings.EqualFold(child.Data, "br") {
+			flush(i)
+			start = i + 1
+		}
+	}
+	flush(len(children))
+	return lines
+}
+
+func geminiAppsRender(nodes []*html.Node) string {
+	var b strings.Builder
+	for _, n := range nodes {
+		b.WriteString(geminiAppsVisibleTextInContext(n, false))
+	}
+	return b.String()
+}
+
+const geminiAppsPromptedLabel = "prompted"
+
+// geminiAppsIsPrompted reports whether an activity line starts with the
+// Prompted label as a whole word.
+func geminiAppsIsPrompted(line string) bool {
+	fields := strings.Fields(normalizeMetadata(line))
+	return len(fields) > 0 && strings.EqualFold(fields[0], geminiAppsPromptedLabel)
+}
+
+// geminiAppsPromptText renders the lines before the timestamp without the
+// leading Prompted label. The label is removed before rendering so authored
+// whitespace in preformatted prompt text survives.
+func geminiAppsPromptText(nodes []*html.Node) string {
+	var b strings.Builder
+	labelled := false
+	for _, n := range nodes {
+		if !labelled {
+			if n.Type == html.CommentNode || (n.Type == html.TextNode && strings.TrimSpace(n.Data) == "") {
+				continue
+			}
+			if n.Type != html.TextNode {
+				return ""
+			}
+			text := strings.TrimLeftFunc(sanitizeGeminiAppsText(n.Data), unicode.IsSpace)
+			if len(text) < len(geminiAppsPromptedLabel) || !strings.EqualFold(text[:len(geminiAppsPromptedLabel)], geminiAppsPromptedLabel) {
+				return ""
+			}
+			labelled = true
+			b.WriteString(geminiAppsTextValue(text[len(geminiAppsPromptedLabel):], false))
+			continue
+		}
+		b.WriteString(geminiAppsVisibleTextInContext(n, false))
+	}
+	prompt := normalizeGeminiAppsContentText(b.String())
+	if strings.TrimSpace(prompt) == "" {
+		return ""
+	}
+	return prompt
 }
 
 // Read links only from Takeout metadata, never from prompt/response content.
@@ -732,6 +873,57 @@ func parseGeminiAppsTimestamp(value, zone string) (time.Time, error) {
 		return time.Time{}, fmt.Errorf("parsing Gemini Apps timestamp: %w", err)
 	}
 	return parsed, nil
+}
+
+// parseGeminiAppsBodyTimestamp resolves a Takeout timestamp such as
+// "Nov 10, 2026, 3:33:10 AM IST". Takeout writes the account's local time with
+// a zone abbreviation. When the importing machine's zone uses the same
+// abbreviation, its offset wins, because abbreviations like IST and CST name
+// different zones in different countries. Otherwise the fixed table and
+// GMT offsets apply.
+func parseGeminiAppsBodyTimestamp(value, zone string, host *time.Location) (time.Time, error) {
+	if geminiAppsChineseTimestampRE.MatchString(value) {
+		return parseGeminiAppsTimestamp(value, zone)
+	}
+	value = normalizeMetadata(value)
+	zone = strings.ToUpper(zone)
+	index := strings.LastIndex(value, " ")
+	if index < 0 {
+		return time.Time{}, fmt.Errorf("invalid Gemini Apps timestamp %q", value)
+	}
+	wall, err := time.Parse("Jan 2, 2006, 3:04:05 PM", strings.TrimSpace(value[:index]))
+	if err != nil {
+		return time.Time{}, fmt.Errorf("parsing Gemini Apps timestamp: %w", err)
+	}
+	offset, ok := geminiAppsHostZoneOffset(zone, wall, host)
+	if !ok {
+		offset, ok = geminiAppsZoneOffset(zone)
+	}
+	if !ok {
+		return time.Time{}, fmt.Errorf("unsupported Gemini Apps timestamp zone %q; rerun the import with TZ set to the Google account's time zone", zone)
+	}
+	return wall.Add(-time.Duration(offset) * time.Second).In(time.FixedZone(zone, offset)), nil
+}
+
+// geminiAppsHostZoneOffset returns the offset host uses with the abbreviation
+// zone. Takeout labels every record with the zone in effect when the export
+// ran, so a summer abbreviation can appear on a winter record. The check
+// therefore looks at the record's date and at both halves of its year.
+func geminiAppsHostZoneOffset(zone string, wall time.Time, host *time.Location) (int, bool) {
+	if host == nil {
+		return 0, false
+	}
+	year := wall.Year()
+	for _, probe := range []time.Time{
+		time.Date(year, wall.Month(), wall.Day(), wall.Hour(), wall.Minute(), wall.Second(), 0, host),
+		time.Date(year, time.January, 1, 12, 0, 0, 0, host),
+		time.Date(year, time.July, 1, 12, 0, 0, 0, host),
+	} {
+		if name, offset := probe.Zone(); strings.EqualFold(name, zone) {
+			return offset, true
+		}
+	}
+	return 0, false
 }
 
 func geminiAppsZoneOffset(zone string) (int, bool) {

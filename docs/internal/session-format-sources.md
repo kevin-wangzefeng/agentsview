@@ -2313,8 +2313,9 @@ fixtures retain this field; missing identities remain source-local.
   `YYYY年M月D日 HH:MM:SS ZONE` dates. Chinese-date `CST` is ambiguous and
   requires `AGENTSVIEW_GEMINI_APPS_TIMEZONE=Asia/Shanghai` (or the actual
   IANA timezone of the export); language alone never selects UTC+8. Existing
-  English-date CST behavior remains US Central for compatibility. Timestamp
-  compatibility
+  English header timestamps retain their fixed named zones. English body
+  timestamps use the importing host zone when its abbreviation matches.
+  Timestamp compatibility
   includes the existing named zones and complete `GMT±H`, `GMT±HH`,
   `GMT±H:MM`, and `GMT±HH:MM` forms, with omitted minutes treated as zero;
   unsupported localized formats and malformed zone tokens return an explicit

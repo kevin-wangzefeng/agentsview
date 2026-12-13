@@ -254,12 +254,12 @@ const browserFailureLimit = 5
 // trashed, excluded, and fresh chats; fetch, parse, and write the rest; record
 // freshness; and stop after five failed conversations in a row.
 type browserSync struct {
-	store    BrowserSyncStore
-	agent    parser.AgentType
-	stats    *ImportStats
-	cb       *ImportCallbacks
-	machine  string
-	failures int
+	store     BrowserSyncStore
+	agent     parser.AgentType
+	stats     *ImportStats
+	cb        *ImportCallbacks
+	machine   string
+	failures  int
 	namespace importNamespace
 	// refused marks a conversation the service declined to return. It counts
 	// as that conversation's failure and does not end the run.
