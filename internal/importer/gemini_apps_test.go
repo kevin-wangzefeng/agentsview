@@ -507,7 +507,7 @@ func TestImportGeminiAppsTakeoutFixture(t *testing.T) {
 func TestImportGeminiAppsRepairsMergedRoles(t *testing.T) {
 	d := testDB(t)
 	path := filepath.Join(t.TempDir(), "activity.html")
-	old := geminiAppsImportDocument(geminiAppsImportPromptedCell("Jan 2, 2025, 3:04:05 PM GMT+8", "question</p><p>answer"))
+	old := geminiAppsImportDocument(`<div class="outer-cell"><div class="header-cell"><h3>Gemini Apps</h3><p>Prompted</p><p>Jan 2, 2025, 3:04:05 PM GMT+8</p></div><div class="content-cell"><p>question</p><p>answer</p></div></div>`)
 	require.NoError(t, os.WriteFile(path, []byte(old), 0o600))
 	first, err := ImportGeminiApps(t.Context(), d, path, nil)
 	require.NoError(t, err)
