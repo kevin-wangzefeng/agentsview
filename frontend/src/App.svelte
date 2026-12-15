@@ -19,6 +19,7 @@
   import ResyncModal from "./lib/components/modals/ResyncModal.svelte";
   import UpdateModal from "./lib/components/modals/UpdateModal.svelte";
   import ConfirmDeleteModal from "./lib/components/modals/ConfirmDeleteModal.svelte";
+  import FavoriteProjectsModal from "./lib/components/modals/FavoriteProjectsModal.svelte";
   import PerfDebugPanel from "./lib/components/debug/PerfDebugPanel.svelte";
   import AnalyticsPage from "./lib/components/analytics/AnalyticsPage.svelte";
   import EmptyArchivePanel from "./lib/components/content/EmptyArchivePanel.svelte";
@@ -39,6 +40,7 @@
   import { parseScrollCall, ui, type ScrollCall } from "./lib/stores/ui.svelte.js";
   import { router } from "./lib/stores/router.svelte.js";
   import { starred } from "./lib/stores/starred.svelte.js";
+  import { favoriteProjects } from "./lib/stores/favoriteProjects.svelte.js";
   import { pins } from "./lib/stores/pins.svelte.js";
   import { settings } from "./lib/stores/settings.svelte.js";
   import { analyticsPageDates } from "./lib/stores/analyticsPageDates.js";
@@ -792,6 +794,7 @@
     globalAuthToken = getAuthToken();
     settings.load();
     starred.load();
+    favoriteProjects.load();
     sync.loadStatus();
     sync.loadStats();
     sync.loadVersion();
@@ -990,6 +993,10 @@
 
 {#if ui.activeModal === "confirmDelete"}
   <ConfirmDeleteModal />
+{/if}
+
+{#if ui.activeModal === "favoriteProjects"}
+  <FavoriteProjectsModal />
 {/if}
 
 {/if}

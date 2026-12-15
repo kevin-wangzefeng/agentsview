@@ -38,6 +38,7 @@ type ModalType =
   | "update"
   | "confirmDelete"
   | "toolImage"
+  | "favoriteProjects"
   | null;
 
 /** A tool call a jump expects at its target message; a rewrite can renumber messages, so the jump checks it. */

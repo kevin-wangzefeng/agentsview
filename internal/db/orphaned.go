@@ -1522,6 +1522,17 @@ func (d *DB) CopySessionMetadataFrom(
 			return fmt.Errorf("copying session labels: %w", err)
 		}
 	}
+	if oldDBHasTable(ctx, tx, "favorite_projects") {
+		if _, err := tx.ExecContext(ctx, createFavoriteProjectsTableSQL); err != nil {
+			return fmt.Errorf("creating favorite_projects during copy: %w", err)
+		}
+		if _, err := tx.ExecContext(ctx, `
+			INSERT OR IGNORE INTO main.favorite_projects (project_name, created_at)
+			SELECT project_name, created_at
+			FROM old_db.favorite_projects`); err != nil {
+			return fmt.Errorf("copying favorite projects: %w", err)
+		}
+	}
 	// CopySyncStateFrom copied the raw archive's parser bindings verbatim, so a
 	// retired page still binds its bare rollout parser id. Rebind it to the
 	// canonical page, or the next archive reparse would find the page under a

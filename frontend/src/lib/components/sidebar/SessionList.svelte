@@ -5,6 +5,7 @@
   import { sessions } from "../../stores/sessions.svelte.js";
   import { ui } from "../../stores/ui.svelte.js";
   import { starred } from "../../stores/starred.svelte.js";
+  import { favoriteProjects } from "../../stores/favoriteProjects.svelte.js";
   import SessionItem from "./SessionItem.svelte";
   import SessionFilterControl from "../filters/SessionFilterControl.svelte";
   import SidebarToggleButton from "../layout/SidebarToggleButton.svelte";
@@ -12,6 +13,7 @@
     ChevronDownIcon,
     ChevronRightIcon,
     FolderIcon,
+    StarIcon,
     UserRoundIcon,
     UsersRoundIcon,
   } from "../../icons.js";
@@ -75,11 +77,15 @@
 
   let groups = $derived.by(() => {
     const all = sessions.groupedSessions;
-    if (!starred.filterOnly) return all;
+    const byStarred = starred.filterOnly;
+    const byFavProj = favoriteProjects.filterOnly;
+    if (!byStarred && !byFavProj) return all;
     return all
       .map((g) => {
-        const filtered = g.sessions.filter((s) =>
-          starred.isStarred(s.id),
+        const filtered = g.sessions.filter(
+          (s) =>
+            (!byStarred || starred.isStarred(s.id)) &&
+            (!byFavProj || favoriteProjects.isFavorite(s.project)),
         );
         // Recompute primarySessionId so it points to a
         // session that survived the filter, using the same
@@ -102,9 +108,13 @@
   });
 
   // Build grouped structure when groupMode is not "none".
-  let groupSections = $derived.by(() =>
-    buildGroupSections(groups, groupMode),
-  );
+  let groupSections = $derived.by(() => {
+    const sections = buildGroupSections(groups, groupMode);
+    if (groupMode !== "project" || favoriteProjects.count === 0) return sections;
+    const favs = sections.filter((s) => favoriteProjects.isFavorite(s.label));
+    const rest = sections.filter((s) => !favoriteProjects.isFavorite(s.label));
+    return [...favs, ...rest];
+  });
 
   // Derive effective collapsed set synchronously so the first
   // render is already collapsed (no flicker).
@@ -128,7 +138,7 @@
   // child/subagent sessions.  The header should show the count of
   // root-level groups the user actually sees in the sidebar.
   let totalCount = $derived(
-    starred.filterOnly
+    starred.filterOnly || favoriteProjects.filterOnly
       ? groups.reduce((n, g) => n + g.sessions.length, 0)
       : sessions.total,
   );
@@ -562,7 +572,11 @@
                 style:background={agentColor(item.label)}
               ></span>
             {:else}
-              <FolderIcon class="project-icon" size="11" strokeWidth="1.8" aria-hidden="true" />
+              {#if favoriteProjects.isFavorite(item.label)}
+                <StarIcon class="project-fav-star" size="11" fill="currentColor" aria-hidden="true" />
+              {:else}
+                <FolderIcon class="project-icon" size="11" strokeWidth="1.8" aria-hidden="true" />
+              {/if}
             {/if}
             <span class="group-name">{item.label}</span>
             <span class="group-count">{formatCount(item.count)}</span>
@@ -858,6 +872,11 @@
   :global(.project-icon) {
     flex-shrink: 0;
     color: var(--text-muted);
+  }
+
+  :global(.project-fav-star) {
+    flex-shrink: 0;
+    color: var(--accent-amber, #f59e0b);
   }
 
   .group-name {

@@ -27,12 +27,15 @@
     RefreshCwIcon,
     SearchIcon,
     SettingsIcon,
+    StarIcon,
     SunIcon,
   } from "../../icons.js";
   import {
     ui,
   } from "../../stores/ui.svelte.js";
   import { sessions } from "../../stores/sessions.svelte.js";
+  import { favoriteProjects } from "../../stores/favoriteProjects.svelte.js";
+  import { fpText } from "../../utils/favoriteProjectsI18n.js";
   import { sync } from "../../stores/sync.svelte.js";
   import { router, type Route } from "../../stores/router.svelte.js";
   import {
@@ -203,6 +206,42 @@
         value={sessions.filters.project}
         onselect={(v) => sessions.setProjectFilter(v)}
       />
+      {#if sessions.filters.project}
+        {#if !sync.readOnly}
+          {@const currentFav = favoriteProjects.isFavorite(sessions.filters.project)}
+          <button
+            type="button"
+            class="header-btn fav-project-btn"
+            class:active={currentFav}
+            onclick={() => void favoriteProjects.toggle(sessions.filters.project)}
+            title={currentFav
+              ? fpText.unstarProject(sessions.filters.project)
+              : fpText.starProject(sessions.filters.project)}
+            aria-label={currentFav
+              ? fpText.unstarProject(sessions.filters.project)
+              : fpText.starProject(sessions.filters.project)}
+            aria-pressed={currentFav}
+          >
+            <StarIcon size="13" fill={currentFav ? "currentColor" : "none"} aria-hidden="true" />
+          </button>
+        {/if}
+      {:else}
+        <button
+          type="button"
+          class="header-btn fav-project-btn"
+          class:active={favoriteProjects.filterOnly}
+          onclick={() => favoriteProjects.toggleFilterOnly()}
+          title={favoriteProjects.filterOnly
+            ? fpText.headerToggleFilterOn()
+            : fpText.headerToggleFilterOff()}
+          aria-label={favoriteProjects.filterOnly
+            ? fpText.headerToggleFilterOn()
+            : fpText.headerToggleFilterOff()}
+          aria-pressed={favoriteProjects.filterOnly}
+        >
+          <StarIcon size="13" fill={favoriteProjects.filterOnly ? "currentColor" : "none"} aria-hidden="true" />
+        </button>
+      {/if}
     </span>
   {/snippet}
 
@@ -403,11 +442,32 @@
     position: relative;
     display: flex;
     align-items: center;
-    width: 128px;
+    gap: 4px;
+    width: 156px;
     height: 26px;
     min-width: 0;
     --typeahead-min-width: 0px;
     --typeahead-panel-min-width: var(--project-picker-open-width);
+  }
+
+  .project-picker :global(.fav-typeahead) {
+    flex: 1;
+    min-width: 0;
+  }
+
+  .project-picker :global(.fav-trigger) {
+    width: 100%;
+    min-width: 0;
+  }
+
+  .fav-project-btn {
+    padding: 0 5px;
+    color: var(--text-muted);
+    flex-shrink: 0;
+  }
+
+  .fav-project-btn.active {
+    color: var(--accent-amber, #f59e0b);
   }
 
   .project-picker :global(.kit-typeahead) {

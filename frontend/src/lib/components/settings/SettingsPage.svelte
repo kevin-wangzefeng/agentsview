@@ -25,6 +25,8 @@
   import GithubSettings from "./GithubSettings.svelte";
   import LanguageSettings from "./LanguageSettings.svelte";
   import RemoteSettings from "./RemoteSettings.svelte";
+  import FavoriteProjectsSettings from "./FavoriteProjectsSettings.svelte";
+  import { fpText } from "../../utils/favoriteProjectsI18n.js";
   import LoadError from "../shared/LoadError.svelte";
   import LoadingState from "../shared/LoadingState.svelte";
   import { movedSettingsPanels, settingsPanels } from "./settingsPanels.js";
@@ -209,6 +211,9 @@
                   <LanguageSettings beforeChange={() => terminal?.handOffDraft()} />
                   <DateRangeSettings />
                   <TerminalSettings bind:this={terminal} />
+                  <SettingsSection title={fpText.settingsTitle()}>
+                    <FavoriteProjectsSettings />
+                  </SettingsSection>
                 </div>
               {:else if meta.id === "agent-directories"}
                 <AgentDirSettings />

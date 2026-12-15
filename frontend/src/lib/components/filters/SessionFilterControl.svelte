@@ -7,6 +7,8 @@
   import { router } from "../../stores/router.svelte.js";
   import { hasSessionRouteDateIntent } from "../../stores/sessionRouteParams.js";
   import { starred } from "../../stores/starred.svelte.js";
+  import { favoriteProjects } from "../../stores/favoriteProjects.svelte.js";
+  import { fpText } from "../../utils/favoriteProjectsI18n.js";
   import {
     agentColor,
     agentForeground,
@@ -105,7 +107,7 @@
 
   let hasFilters = $derived(
     (showLabelFilters ? sessions.hasActiveFilters : sessions.hasSharedFilters) ||
-      (showStarred && starred.filterOnly) ||
+      (showStarred && (starred.filterOnly || favoriteProjects.filterOnly)) ||
       extraActive,
   );
   let isRecentlyActiveOn = $derived(
@@ -148,6 +150,9 @@
       router.route,
       router.params,
     );
+    if (showStarred && favoriteProjects.filterOnly) {
+      favoriteProjects.setFilterOnly(false);
+    }
     if (sessions.hasActiveFilters && starred.filterOnly) {
       if (showStarred) starred.filterOnly = false;
       sessions.clearSessionFilters({ clearDateYoke, preserveLabelsAndPR: !showLabelFilters });
@@ -228,6 +233,20 @@
           <span class="toggle-label" title={m.sidebar_filters_starred_only()}>{m.sidebar_filters_starred_only()}</span>
           {#if starred.count > 0}
             <span class="starred-count">{formatCount(starred.count)}</span>
+          {/if}
+        </button>
+        <button
+          class="filter-toggle"
+          class:active={favoriteProjects.filterOnly}
+          onclick={() => favoriteProjects.toggleFilterOnly()}
+        >
+          <span
+            class="toggle-check"
+            class:on={favoriteProjects.filterOnly}
+          ></span>
+          <span class="toggle-label" title={fpText.filterOnlyFavorites()}>{fpText.filterOnlyFavorites()}</span>
+          {#if favoriteProjects.count > 0}
+            <span class="starred-count">{formatCount(favoriteProjects.count)}</span>
           {/if}
         </button>
       </div>

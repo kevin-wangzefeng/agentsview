@@ -4,6 +4,10 @@
   import type { DbProjectInventory, DbProjectInventoryRow } from "../../api/generated/index";
   import { Button, overlayScrollbars, TableHeaderCell, TextInput } from "@kenn-io/kit-ui";
   import { displayProjectLabel } from "./project-label.js";
+  import { favoriteProjects } from "../../stores/favoriteProjects.svelte.js";
+  import { sync } from "../../stores/sync.svelte.js";
+  import { fpText } from "../../utils/favoriteProjectsI18n.js";
+  import { StarIcon } from "../../icons.js";
 
   interface Props {
     inventory: DbProjectInventory;
@@ -156,6 +160,7 @@
       <table class="table">
         <thead bind:this={theadEl}>
           <tr>
+            <th class="col-fav-head" scope="col" aria-label={fpText.tableFavoriteColumn()}></th>
             <TableHeaderCell
               label={m.data_col_project()}
               sortable
@@ -176,6 +181,7 @@
         </thead>
         <tbody>
           {#each sortedRows as row (row.project_key)}
+            {@const rowFav = favoriteProjects.isFavorite(row.label)}
             <tr
               tabindex="0"
               class="project-row"
@@ -186,6 +192,25 @@
               onclick={(event) => selectRow(row.project_key, event.shiftKey)}
               onkeydown={(e) => onRowKeydown(e, row.project_key)}
             >
+              <td class="col-fav">
+                <button
+                  type="button"
+                  class="inv-star-btn"
+                  class:starred={rowFav}
+                  disabled={sync.readOnly || !row.label}
+                  title={rowFav ? fpText.unstarProject(row.label) : fpText.starProject(row.label)}
+                  aria-label={rowFav ? fpText.unstarProject(row.label) : fpText.starProject(row.label)}
+                  aria-pressed={rowFav}
+                  onclick={(e) => {
+                    e.stopPropagation();
+                    if (!sync.readOnly && row.label) {
+                      void favoriteProjects.toggle(row.label);
+                    }
+                  }}
+                >
+                  <StarIcon size="13" fill={rowFav ? "currentColor" : "none"} aria-hidden="true" />
+                </button>
+              </td>
               <td class="col-project" title={displayLabel(row)}>
                 <span class="label-text">{displayLabel(row)}</span>
                 {#if row.enabled_rules_targeting > 0}
@@ -223,6 +248,38 @@
     gap: 8px;
     min-width: 0;
     padding: 10px;
+  }
+
+  .col-fav-head,
+  .col-fav {
+    width: 32px;
+    padding: 0 4px;
+    text-align: center;
+  }
+
+  .inv-star-btn {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 24px;
+    height: 24px;
+    border: none;
+    border-radius: 4px;
+    background: transparent;
+    color: var(--text-muted);
+    cursor: pointer;
+    opacity: 0.5;
+  }
+
+  .inv-star-btn:hover:not(:disabled),
+  .inv-star-btn.starred {
+    opacity: 1;
+    color: var(--accent-amber, #f59e0b);
+  }
+
+  .inv-star-btn:disabled {
+    cursor: default;
+    opacity: 0.25;
   }
 
   .table-scroll {
