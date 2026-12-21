@@ -21,6 +21,7 @@ import type { DbMessage as Message } from "../../api/generated/index.js";
   import ToolBlock from "./ToolBlock.svelte";
   import ParallelGroup from "./ParallelGroup.svelte";
   import CodeBlock from "./CodeBlock.svelte";
+  import GenUiBlock from "./GenUiBlock.svelte";
   import MermaidBlock from "./MermaidBlock.svelte";
   import SkillBlock from "./SkillBlock.svelte";
   import XmlFoldBlock from "./XmlFoldBlock.svelte";
@@ -312,6 +313,8 @@ import type { DbMessage as Message } from "../../api/generated/index.js";
         {#if blockVisible("code")}
           {#if codeLabel === "mermaid" && !hasSearchQuery}
             <MermaidBlock content={segment.content} />
+          {:else if codeLabel === "ui" && !hasSearchQuery}
+            <GenUiBlock content={segment.content} {searchKey} />
           {:else}
             <CodeBlock content={segment.content} language={segment.label} {searchKey} />
           {/if}
@@ -339,6 +342,8 @@ import type { DbMessage as Message } from "../../api/generated/index.js";
             {#if expanded}
               {#if codeLabel === "mermaid"}
                 <MermaidBlock content={segment.content} />
+              {:else if codeLabel === "ui"}
+                <GenUiBlock content={segment.content} />
               {:else}
                 <CodeBlock
                   content={segment.content}
